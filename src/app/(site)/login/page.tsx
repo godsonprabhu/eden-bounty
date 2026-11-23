@@ -27,6 +27,7 @@ import { useToast } from "@/hooks/useToast";
 import { sanitizeAdminReturnUrl } from "@/hooks/useSessionExpiry";
 import { FormFieldError, FormErrorSummary, getInputValidationClasses } from "@/components/ui/states";
 import { sanitizeErrorMessage } from "@/components/ui/states/StateError";
+import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 
 const EMAIL_REGEX = /^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$/;
 
@@ -43,6 +44,22 @@ function AdminLoginForm() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string | undefined>>({});
+  const [testCreds, setTestCreds] = useState<{
+    customer?: { email: string; password: string };
+    investor?: { email: string; password: string };
+    admin?: { email: string; password: string };
+  } | null>(null);
+
+  useEffect(() => {
+    fetch("/api/auth/test-credentials")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && (data.customer || data.admin || data.investor)) {
+          setTestCreds(data);
+        }
+      })
+      .catch(() => undefined);
+  }, []);
 
   const emailId = useId();
   const passwordId = useId();
@@ -57,13 +74,18 @@ function AdminLoginForm() {
     }
   }, [isLoading, isAuthenticated, router, safeReturnUrl]);
 
-  // A customer who is already signed in goes straight to the customer dashboard.
+  // A customer or investor who is already signed in goes straight to their dashboard.
   useEffect(() => {
     if (isLoading || isAuthenticated) return;
     let active = true;
     api("/customer/me")
       .then(() => active && router.replace("/account"))
-      .catch(() => undefined);
+      .catch(() => {
+        if (!active) return;
+        api("/investor/me")
+          .then(() => active && router.replace("/investors/portal"))
+          .catch(() => undefined);
+      });
     return () => {
       active = false;
     };
@@ -176,6 +198,69 @@ function AdminLoginForm() {
           <span className="flex-1">{errorMessage}</span>
         </motion.div>
       )}
+
+      <div className="mb-6 space-y-3">
+        <GoogleSignInButton role="CUSTOMER" label="Continue with Google" />
+        <div className="relative flex items-center justify-center my-4">
+          <div className="border-t border-line w-full" />
+          <span className="bg-panel px-3 text-[10px] font-mono uppercase tracking-widest text-ink-subtle shrink-0">
+            Or Sign In with Corporate Email
+          </span>
+        </div>
+
+        {/* Development Environment Quick-Fill Helper — Dynamically populated from active database */}
+        {testCreds && (
+          <div className="rounded border border-line bg-panel p-2.5 flex items-center justify-between text-xs">
+            <span className="font-mono text-[0.62rem] uppercase tracking-wider text-ink-subtle">
+              Quick Test Accounts:
+            </span>
+            <div className="flex items-center gap-1.5 font-mono text-[0.65rem]">
+              {testCreds.customer && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEmail(testCreds.customer?.email || "");
+                    setPassword(testCreds.customer?.password || "");
+                    setErrorMessage(null);
+                    setFieldErrors({});
+                  }}
+                  className="rounded border border-line bg-paper px-2 py-1 text-ink hover:border-brand hover:text-brand transition cursor-pointer"
+                >
+                  Customer
+                </button>
+              )}
+              {testCreds.investor && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEmail(testCreds.investor?.email || "");
+                    setPassword(testCreds.investor?.password || "");
+                    setErrorMessage(null);
+                    setFieldErrors({});
+                  }}
+                  className="rounded border border-line bg-paper px-2 py-1 text-ink hover:border-brand hover:text-brand transition cursor-pointer"
+                >
+                  Investor
+                </button>
+              )}
+              {testCreds.admin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEmail(testCreds.admin?.email || "");
+                    setPassword(testCreds.admin?.password || "");
+                    setErrorMessage(null);
+                    setFieldErrors({});
+                  }}
+                  className="rounded border border-line bg-paper px-2 py-1 text-ink hover:border-brand hover:text-brand transition cursor-pointer"
+                >
+                  Admin
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
 
       <form onSubmit={handleSubmit} noValidate aria-label="Sign in" className="space-y-5">
         <div>

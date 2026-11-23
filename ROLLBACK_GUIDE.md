@@ -36,7 +36,7 @@ volumes; `down -v` deletes staging documents and Caddy certificates.
 
 Prefer a forward fix. Alembic downgrade may drop tables/columns or discard invitation-token state;
 do not improvise downgrade targets. Migration 0009 is an intermediate revision that adds
-`portal_auth_tokens`, `account_email_registry`, triggers, and email constraints over 0008. The current active Alembic head is `0012_deactivate_shisha_and_axe_oil`, following revisions 0010, 0011, and 0012. The
+`portal_auth_tokens`, `account_email_registry`, triggers, and email constraints over 0008. The current active Alembic head is `0022_investor_content_visibility_and_storage_key`, following revisions 0010 through 0022. The
 development database is expected to remain at 0008. No rollback step here authorizes changing it.
 
 If staging data must be restored, use the verified pre-migration database backup and matching

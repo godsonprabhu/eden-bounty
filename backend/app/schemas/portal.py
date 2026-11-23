@@ -324,6 +324,28 @@ class ForgotPasswordIn(_In):
     email: EmailStr
 
 
+class RequestPasswordOtpIn(_In):
+    email: EmailStr
+
+
+class VerifyPasswordOtpIn(_In):
+    email: EmailStr
+    otp: str = Field(..., min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
+class VerifyPasswordOtpOut(BaseModel):
+    success: bool = True
+    reset_token: str
+    message: str
+
+
+class ResetPasswordWithOtpIn(_In):
+    reset_token: str = Field(..., min_length=16, max_length=128)
+    new_password: str = Field(..., min_length=1, max_length=256)
+
+    _policy = field_validator("new_password")(_check_password)
+
+
 class LinkTokenIn(_In):
     token: str = Field(..., min_length=16, max_length=128)
 
@@ -507,3 +529,181 @@ class PortalSummary(BaseModel):
     # Investment figures are confidential: null unless the administrator is a SUPER_ADMIN.
     investment_totals: list[CurrencyTotal] | None = None
     investments_count: int | None = None
+
+
+class InvestorCommentCreate(_In):
+    subject: str | None = Field(default=None, max_length=200)
+    comment: str = Field(..., min_length=5, max_length=2000)
+
+
+class InvestorAlertPreferencesIn(_In):
+    email: str = Field(..., min_length=3, max_length=255)
+    disclosure: bool = True
+    financial_statement: bool = True
+    annual_report: bool = False
+    announcements: bool = False
+    consent: bool = True
+
+
+class InvestorAlertPreferencesOut(_Out):
+    email: str
+    disclosure: bool
+    financial_statement: bool
+    annual_report: bool
+    announcements: bool
+    consent: bool
+    updated_at: datetime
+
+
+class InvestorCommentOut(_Out):
+    id: UUID
+    investor_id: UUID
+    subject: str
+    comment: str
+    status: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class AdminInvestorCommentOut(_Out):
+    id: UUID
+    investor_id: UUID
+    investor_email: str
+    investor_name: str
+    subject: str
+    comment: str
+    status: str
+    admin_notes: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class AdminInvestorCommentUpdate(_In):
+    status: str | None = Field(default=None)
+    admin_notes: str | None = Field(default=None, max_length=5000)
+
+    @field_validator("status")
+    @classmethod
+    def _validate_status(cls, v: str | None) -> str | None:
+        if v is not None and v not in ("NEW", "REVIEWED", "REPLIED"):
+            raise ValueError("status must be NEW, REVIEWED, or REPLIED")
+        return v
+
+
+# ---------------------------------------------------------------- Investor Kit Documents
+class InvestorKitDocumentBase(_In):
+    title: str = Field(min_length=1, max_length=255)
+    description: str | None = None
+    category: str = Field(default="Investor Pack", max_length=100)
+    financial_year: int | None = None
+    document_url: str | None = Field(default=None, max_length=500)
+    document_filename: str | None = Field(default=None, max_length=255)
+    document_size: str | None = Field(default=None, max_length=50)
+    is_published: bool = True
+    display_order: int = 0
+
+
+class InvestorKitDocumentCreateIn(InvestorKitDocumentBase):
+    pass
+
+
+class InvestorKitDocumentUpdateIn(_In):
+    investor_id: UUID | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=255)
+    description: str | None = None
+    category: str | None = Field(default=None, max_length=100)
+    financial_year: int | None = None
+    document_url: str | None = Field(default=None, max_length=500)
+    document_filename: str | None = Field(default=None, max_length=255)
+    document_size: str | None = Field(default=None, max_length=50)
+    is_published: bool | None = None
+    display_order: int | None = None
+
+
+class InvestorKitDocumentOut(_Out):
+    id: UUID
+    investor_id: UUID
+    title: str
+    description: str | None = None
+    category: str
+    financial_year: int | None = None
+    document_url: str | None = None
+    document_filename: str | None = None
+    document_size: str | None = None
+    is_published: bool
+    published_at: datetime | None = None
+    display_order: int
+    created_at: datetime
+    updated_at: datetime
+
+
+# ---------------------------------------------------------------- Investor Dividends
+class InvestorDividendBase(_In):
+    financial_year: int
+    period: str = Field(default="Interim", max_length=50)
+    dividend_rate: str | None = Field(default=None, max_length=50)
+    gross_amount: Decimal | None = None
+    net_amount: Decimal | None = None
+    currency: str = Field(default="MYR", max_length=10)
+    payout_policy: str = Field(default="Payout: Based on actuals", max_length=100)
+    status: str = Field(default="Announced", max_length=30)
+    declaration_date: datetime | None = None
+    record_date: datetime | None = None
+    payment_date: datetime | None = None
+    description: str | None = None
+    document_url: str | None = Field(default=None, max_length=500)
+    document_filename: str | None = Field(default=None, max_length=255)
+    document_size: str | None = Field(default=None, max_length=50)
+    is_published: bool = True
+    display_order: int = 0
+
+
+class InvestorDividendCreateIn(InvestorDividendBase):
+    pass
+
+
+class InvestorDividendUpdateIn(_In):
+    investor_id: UUID | None = None
+    financial_year: int | None = None
+    period: str | None = Field(default=None, max_length=50)
+    dividend_rate: str | None = Field(default=None, max_length=50)
+    gross_amount: Decimal | None = None
+    net_amount: Decimal | None = None
+    currency: str | None = Field(default=None, max_length=10)
+    payout_policy: str | None = Field(default=None, max_length=100)
+    status: str | None = Field(default=None, max_length=30)
+    declaration_date: datetime | None = None
+    record_date: datetime | None = None
+    payment_date: datetime | None = None
+    description: str | None = None
+    document_url: str | None = Field(default=None, max_length=500)
+    document_filename: str | None = Field(default=None, max_length=255)
+    document_size: str | None = Field(default=None, max_length=50)
+    is_published: bool | None = None
+    display_order: int | None = None
+
+
+class InvestorDividendOut(_Out):
+    id: UUID
+    investor_id: UUID
+    financial_year: int
+    period: str
+    dividend_rate: str | None = None
+    gross_amount: Decimal | None = None
+    net_amount: Decimal | None = None
+    currency: str
+    payout_policy: str
+    status: str
+    declaration_date: datetime | None = None
+    record_date: datetime | None = None
+    payment_date: datetime | None = None
+    description: str | None = None
+    document_url: str | None = None
+    document_filename: str | None = None
+    document_size: str | None = None
+    is_published: bool
+    display_order: int
+    created_at: datetime
+    updated_at: datetime
+
+

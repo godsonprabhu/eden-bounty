@@ -24,6 +24,7 @@ import { siteConfig } from "@/config/site";
 import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { FormFieldError, getInputValidationClasses } from "@/components/ui/states";
+import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 
 const EMAIL_REGEX = /^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$/;
 
@@ -243,18 +244,18 @@ function RegisterForm() {
             </p>
           </div>
 
-          {/* Enterprise SSO / OAuth Notice */}
-          <div className="p-3 bg-panel-2 rounded-[2px] border border-line text-xs">
-            <span className="block font-semibold text-ink">Enterprise Single Sign-On</span>
-            <span className="text-[11px] text-ink-muted">
-              Google Workspace SSO is in configuration. Register below with your corporate email to create your verified account.
-            </span>
+          {/* Enterprise SSO / Continue with Google */}
+          <div className="space-y-2">
+            <GoogleSignInButton
+              role={role}
+              label={`Continue with Google (${role === "INVESTOR" ? "Investor" : "Customer"})`}
+            />
           </div>
 
           <div className="relative flex items-center justify-center my-4">
             <div className="border-t border-line w-full" />
-            <span className="bg-paper-2 px-3 text-[10px] font-mono uppercase tracking-widest text-ink-subtle shrink-0">
-              Or Register with Email
+            <span className="bg-panel px-3 text-[10px] font-mono uppercase tracking-widest text-ink-subtle shrink-0">
+              Or Register with Corporate Email
             </span>
           </div>
 

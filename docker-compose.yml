@@ -7,6 +7,7 @@ networks:
 
 volumes:
   eb_pg_data:
+  investor_documents:
 
 services:
   postgres:
@@ -46,10 +47,13 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in project-root .env}
       DB_NAME: ${DB_NAME:-eden_bounty_db}
       DATABASE_URL: postgresql+asyncpg://${DB_USER:-eb_db_user}:${DB_PASSWORD:?Set DB_PASSWORD in project-root .env}@postgres:5432/${DB_NAME:-eden_bounty_db}
+      PRIVATE_STORAGE_DIR: ${PRIVATE_STORAGE_DIR:-/var/lib/edenbounty/private}
       PORT: 8000
     volumes:
       - ./backend/app:/app/app:ro
       - ./backend/alembic:/app/alembic:ro
+      - ./backend/tests:/app/tests:ro
+      - investor_documents:/var/lib/edenbounty/private
     ports:
       - "127.0.0.1:8000:8000"
     networks:

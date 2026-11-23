@@ -23,6 +23,13 @@ ENV PATH=/home/appuser/.local/bin:$PATH
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONDONTWRITEBYTECODE=1
 
+# Private storage for confidential investor documents. Mounted as a named volume;
+# created here so the volume inherits ownership by the unprivileged user. Never served over HTTP.
+RUN mkdir -p /var/lib/edenbounty/private \
+    && chown -R appuser:appuser /var/lib/edenbounty/private \
+    && chmod 700 /var/lib/edenbounty/private
+ENV PRIVATE_STORAGE_DIR=/var/lib/edenbounty/private
+
 USER appuser
 EXPOSE 8000
 

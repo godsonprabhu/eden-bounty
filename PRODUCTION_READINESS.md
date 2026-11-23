@@ -137,7 +137,7 @@ Browser Client ── HTTPS (443) ──> Caddy (Reverse Proxy & Automatic TLS)
 ## 5. Database Architecture & Migration Status
 
 ### PostgreSQL & Alembic Migration State
-The active database schema is fully defined through 9 sequential, linear Alembic migrations:
+The active database schema is fully defined through 19 sequential, linear Alembic migrations:
 
 ```text
 0001_initial_schema
@@ -148,10 +148,20 @@ The active database schema is fully defined through 9 sequential, linear Alembic
   → 0009_account_security
   → 0010_public_registration_and_verification
   → 0011_consolidate_building_promotions
-  → 0012_deactivate_shisha_and_axe_oil (CURRENT ACTIVE HEAD)
+  → 0012_deactivate_shisha_and_axe_oil
+  → 0013_password_reset_otp
+  → 0014_cms_investor_services_company
+  → 0015_correct_division_codes_and_director_cleanup
+  → 0016_correct_service_images
+  → 0017_investor_comments
+  → 0018_investor_alert_preferences
+  → 0019_investor_specific_kit_and_dividends
+  → 0020_admin_must_change_password
+  → 0021_director_photo_storage_key
+  → 0022_investor_content_visibility_and_storage_key (CURRENT ACTIVE HEAD)
 ```
 
-- **Active Head Revision:** `0012_deactivate_shisha_and_axe_oil`.
+- **Active Head Revision:** `0022_investor_content_visibility_and_storage_key`.
 - **Deferred Revisions:** Revisions `0003`, `0004`, and `0006` are stored in `backend/alembic/deferred/` and excluded from the active migration graph. The runtime migration environment rejects databases carrying deferred revisions.
 - **Pre-Migration Safety Checks:** Migration `0009` includes pre-flight conflict detection that halts execution if non-normalized or duplicate account emails exist, preventing accidental data corruption.
 - **Migration Execution Status:** Verified and passed on disposable testing databases. **Staging and production databases have not yet been migrated.**
@@ -276,7 +286,7 @@ Before scheduling a production deployment, the client must provision and verify 
   ```bash
   docker compose -f docker-compose.prod.yml --env-file .env.production run --rm backend alembic heads
   ```
-  *(Expected output: `0012_deactivate_shisha_and_axe_oil (head)`)*
+  *(Expected output: `0022_investor_content_visibility_and_storage_key (head)`)*
 - [ ] Take an initial baseline database backup before schema execution.
 - [ ] Apply database migrations:
   ```bash

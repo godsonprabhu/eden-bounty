@@ -1,23 +1,26 @@
 import type { Metadata } from "next";
-import { PortalShell } from "@/components/portal/PortalShell";
+import { Suspense } from "react";
+import { PortalAuthProvider } from "@/context/PortalAuthContext";
+import { InvestorDashboardShell } from "@/components/portal/InvestorDashboardShell";
+import { Loader2 } from "lucide-react";
 
 export const metadata: Metadata = {
-  title: "Investor Portal",
+  title: "Investor Portal — EDEN BOUNTY",
   robots: { index: false, follow: false, googleBot: { index: false, follow: false } },
 };
 
-const NAV = [
-  { title: "Overview", href: "/investors/portal" },
-  { title: "Investments", href: "/investors/portal/investments" },
-  { title: "Documents", href: "/investors/portal/documents" },
-  { title: "Updates", href: "/investors/portal/updates" },
-  { title: "Profile", href: "/investors/portal/profile" },
-];
-
 export default function InvestorPortalLayout({ children }: { children: React.ReactNode }) {
   return (
-    <PortalShell area="investor" nav={NAV}>
-      {children}
-    </PortalShell>
+    <PortalAuthProvider area="investor">
+      <Suspense
+        fallback={
+          <div className="flex min-h-dvh items-center justify-center text-ink bg-paper">
+            <Loader2 className="h-6 w-6 animate-spin text-brand" />
+          </div>
+        }
+      >
+        <InvestorDashboardShell>{children}</InvestorDashboardShell>
+      </Suspense>
+    </PortalAuthProvider>
   );
 }

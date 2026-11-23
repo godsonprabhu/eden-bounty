@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Menu,
@@ -10,6 +11,7 @@ import {
   Loader2,
   Shield,
   Activity,
+  KeyRound,
 } from "lucide-react";
 import { useAdminAuth } from "@/context/AdminAuthContext";
 import { useTheme } from "@/context/ThemeContext";
@@ -88,14 +90,19 @@ export function AdminHeader({
           {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
         </button>
 
-        {/* User Identity Chip (Desktop) */}
+        {/* User Identity Chip & Security Settings (Desktop) */}
         {user && (
-          <div className="hidden md:flex items-center gap-2 px-2.5 py-1.5 rounded-[2px] border border-line bg-panel-2">
+          <Link
+            href="/admin/change-password"
+            title="Account Security & Password Settings"
+            className="hidden md:flex items-center gap-2 px-2.5 py-1.5 rounded-[2px] border border-line bg-panel-2 hover:border-brand transition-colors cursor-pointer group"
+          >
             <Shield className="h-3.5 w-3.5 text-brand" />
             <span className="text-xs font-mono font-medium text-ink">
               {user.email}
             </span>
-          </div>
+            <KeyRound className="h-3 w-3 text-ink-subtle group-hover:text-brand transition-colors" />
+          </Link>
         )}
 
         {/* Logout Button */}

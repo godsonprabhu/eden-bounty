@@ -40,15 +40,16 @@ test.describe("Phase 8: Complete Local Owner Acceptance Testing", () => {
     // Verify Operations is NOT in public navigation
     await expect(primaryNav.getByRole("link", { name: /Operations/i })).toHaveCount(0);
 
-    // 1.2 Redirects: /operations -> /services, /contact -> /rfq
+    // 1.2 Redirects: /operations -> /services
     await page.goto("/operations");
     await expect(page).toHaveURL(/\/services/);
 
+    // Dedicated contact page loads at /contact
     await page.goto("/contact");
-    await expect(page).toHaveURL(/\/rfq/);
+    await expect(page).toHaveURL(/\/contact/);
 
     // 1.3 Check public pages load cleanly
-    const publicPages = ["/about", "/services", "/investors", "/rfq", "/login", "/register"];
+    const publicPages = ["/about", "/services", "/investors", "/rfq", "/contact", "/login", "/register"];
     for (const route of publicPages) {
       await page.goto(route);
       await expect(page.locator("body")).toBeVisible();

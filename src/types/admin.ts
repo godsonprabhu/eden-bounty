@@ -12,6 +12,7 @@ export interface AdminUser {
   last_name: string;
   job_title: string | null;
   roles: string[];
+  must_change_password?: boolean;
   last_login_at?: string | null;
 }
 
@@ -204,11 +205,54 @@ export interface AdminAssigneeSummary {
   last_name: string;
   job_title: string | null;
   roles: string[];
+  is_active?: boolean;
+  must_change_password?: boolean;
+  last_login_at?: string | null;
+  created_at?: string;
 }
 
 export interface AdminAssigneesEnvelope {
   success: boolean;
   data: AdminAssigneeSummary[];
+}
+
+export interface AdminChangePasswordPayload {
+  current_password: string;
+  new_password: string;
+  confirm_password: string;
+}
+
+export interface AdminUserCreatePayload {
+  email: string;
+  first_name: string;
+  last_name: string;
+  job_title?: string;
+  role: string;
+  temporary_password?: string;
+  is_active?: boolean;
+}
+
+export interface AdminUserUpdatePayload {
+  first_name?: string;
+  last_name?: string;
+  job_title?: string;
+  role?: string;
+  is_active?: boolean;
+}
+
+export interface AdminUserCreatedResponse {
+  admin: AdminAssigneeSummary;
+  temporary_password: string;
+}
+
+export interface AdminUserCreatedEnvelope {
+  success: boolean;
+  data: AdminUserCreatedResponse;
+}
+
+export interface AdminUserDetailEnvelope {
+  success: boolean;
+  data: AdminAssigneeSummary;
 }
 
 export interface DivisionSummary {

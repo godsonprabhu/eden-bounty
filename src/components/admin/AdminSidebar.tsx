@@ -1,14 +1,30 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import {
   LayoutDashboard,
   Inbox,
   ShieldCheck,
   User,
-  Shield, Landmark, PackageCheck, Users } from "lucide-react";
+  Landmark,
+  PackageCheck,
+  Users,
+  ChevronDown,
+  ChevronRight,
+  TrendingUp,
+  Layers,
+  Building2,
+  FileSpreadsheet,
+  BookOpen,
+  FolderArchive,
+  Megaphone,
+  Presentation,
+  CalendarDays,
+  Coins,
+  Bell,
+} from "lucide-react";
 import { useAdminAuth } from "@/context/AdminAuthContext";
 import { useTheme } from "@/context/ThemeContext";
 import { CorporateLogo } from "@/components/ui/CorporateLogo";
@@ -21,7 +37,7 @@ interface NavItem {
   superAdminOnly?: boolean;
 }
 
-const NAV_ITEMS: NavItem[] = [
+const OPERATIONS_NAV: NavItem[] = [
   {
     name: "Overview",
     href: "/admin",
@@ -54,14 +70,46 @@ const NAV_ITEMS: NavItem[] = [
     icon: ShieldCheck,
     superAdminOnly: true,
   },
+  {
+    name: "Administrators",
+    href: "/admin/administrators",
+    icon: User,
+    superAdminOnly: true,
+  },
+];
+
+export const INVESTOR_SUBSECTIONS = [
+  { name: "Financial Highlights", slug: "financial-highlights", icon: TrendingUp },
+  { name: "Financial Statements", slug: "financial-statements", icon: FileSpreadsheet },
+  { name: "Annual Reports", slug: "annual-reports", icon: BookOpen },
+  { name: "Investor Kit", slug: "investor-kit", icon: FolderArchive },
+  { name: "Announcements", slug: "announcements", icon: Megaphone },
+  { name: "Presentations", slug: "presentations", icon: Presentation },
+  { name: "Shareholder Meetings", slug: "shareholder-meetings", icon: CalendarDays },
+  { name: "Dividend Information", slug: "dividend-information", icon: Coins },
+  { name: "Investor Calendar", slug: "investor-calendar", icon: CalendarDays },
+  { name: "Investor Alerts", slug: "investor-alerts", icon: Bell },
 ];
 
 export function AdminSidebar({ className }: { className?: string }) {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const currentSection = searchParams?.get("section") || "financial-highlights";
   const { user, hasRole } = useAdminAuth();
   const { theme } = useTheme();
 
   const isSuperAdmin = hasRole("SUPER_ADMIN");
+  const isInvestorMgmtActive = pathname.startsWith("/admin/investor-management");
+  const [investorExpanded, setInvestorExpanded] = useState<boolean>(true);
+
+  // Keep expanded if active
+  const [prevPathname, setPrevPathname] = useState(pathname);
+  if (pathname !== prevPathname) {
+    setPrevPathname(pathname);
+    if (isInvestorMgmtActive) {
+      setInvestorExpanded(true);
+    }
+  }
 
   return (
     <aside
@@ -86,45 +134,175 @@ export function AdminSidebar({ className }: { className?: string }) {
       </div>
 
       {/* Primary Navigation Links */}
-      <nav className="flex-1 p-3 space-y-1 overflow-y-auto" aria-label="Admin navigation">
-        <div className="px-3 py-2 text-[10px] font-mono uppercase tracking-wider text-ink-subtle">
-          Operations
+      <nav className="flex-1 p-3 space-y-4 overflow-y-auto" aria-label="Admin navigation">
+        {/* Operations Section */}
+        <div>
+          <div className="px-3 py-1.5 text-[10px] font-mono uppercase tracking-wider text-ink-subtle">
+            Operations
+          </div>
+          <div className="space-y-1 mt-1">
+            {OPERATIONS_NAV.map((item) => {
+              if (item.superAdminOnly && !isSuperAdmin) {
+                return null;
+              }
+
+              const isActive =
+                item.href === "/admin"
+                  ? pathname === "/admin"
+                  : pathname.startsWith(item.href);
+
+              const Icon = item.icon;
+
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={cn(
+                    "flex items-center gap-3 px-3 py-2 rounded-[2px] text-xs font-heading font-semibold transition-all",
+                    isActive
+                      ? "bg-brand-soft text-brand border-l-2 border-brand font-bold"
+                      : "text-ink-muted hover:bg-panel-2 hover:text-ink"
+                  )}
+                >
+                  <Icon
+                    className={cn(
+                      "h-4 w-4 shrink-0",
+                      isActive ? "text-brand" : "text-ink-subtle"
+                    )}
+                  />
+                  <span>{item.name}</span>
+                </Link>
+              );
+            })}
+          </div>
         </div>
-        {NAV_ITEMS.map((item) => {
-          if (item.superAdminOnly && !isSuperAdmin) {
-            return null;
-          }
 
-          const isActive =
-            item.href === "/admin"
-              ? pathname === "/admin"
-              : pathname.startsWith(item.href);
+        {/* Content & Enterprise Management Section */}
+        <div>
+          <div className="px-3 py-1.5 text-[10px] font-mono uppercase tracking-wider text-ink-subtle">
+            Management &amp; CMS
+          </div>
+          <div className="space-y-1 mt-1">
+            {/* Investor Management with 10 Subsections Accordion */}
+            <div>
+              <div
+                className={cn(
+                  "flex items-center justify-between px-3 py-2 rounded-[2px] text-xs font-heading font-semibold transition-all cursor-pointer group",
+                  isInvestorMgmtActive
+                    ? "bg-brand-soft text-brand border-l-2 border-brand font-bold"
+                    : "text-ink-muted hover:bg-panel-2 hover:text-ink"
+                )}
+                onClick={() => setInvestorExpanded(!investorExpanded)}
+              >
+                <Link
+                  href="/admin/investor-management?section=financial-highlights"
+                  className="flex items-center gap-3 flex-1 min-w-0"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setInvestorExpanded(true);
+                  }}
+                >
+                  <TrendingUp
+                    className={cn(
+                      "h-4 w-4 shrink-0",
+                      isInvestorMgmtActive ? "text-brand" : "text-ink-subtle"
+                    )}
+                  />
+                  <span className="truncate">Investor Management</span>
+                </Link>
+                <button
+                  type="button"
+                  aria-label="Toggle Investor Subsections"
+                  className="p-1 text-ink-subtle hover:text-ink"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setInvestorExpanded(!investorExpanded);
+                  }}
+                >
+                  {investorExpanded ? (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              </div>
 
-          const Icon = item.icon;
+              {/* 10 Investor Subsections */}
+              {investorExpanded && (
+                <div className="pl-6 pr-1 py-1 space-y-0.5 border-l border-line/60 ml-4 mt-1">
+                  {INVESTOR_SUBSECTIONS.map((sub) => {
+                    const isSubActive =
+                      isInvestorMgmtActive && currentSection === sub.slug;
+                    const SubIcon = sub.icon;
 
-          return (
+                    return (
+                      <Link
+                        key={sub.slug}
+                        href={`/admin/investor-management?section=${sub.slug}`}
+                        className={cn(
+                          "flex items-center gap-2.5 px-2.5 py-1.5 rounded-[2px] text-[11px] font-heading transition-all",
+                          isSubActive
+                            ? "bg-brand/10 text-brand font-bold"
+                            : "text-ink-subtle hover:text-ink hover:bg-panel-2/60"
+                        )}
+                      >
+                        <SubIcon
+                          className={cn(
+                            "h-3 w-3 shrink-0",
+                            isSubActive ? "text-brand" : "text-ink-subtle/80"
+                          )}
+                        />
+                        <span className="truncate">{sub.name}</span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Services Management */}
             <Link
-              key={item.href}
-              href={item.href}
+              href="/admin/services"
               className={cn(
-                "flex items-center gap-3 px-3 py-2.5 rounded-[2px] text-xs font-heading font-semibold transition-all",
-                isActive
-                  ? "bg-brand-soft  text-brand  border-l-2 border-brand "
-                  : "text-ink-muted  hover:bg-panel-2  hover:text-ink "
+                "flex items-center gap-3 px-3 py-2 rounded-[2px] text-xs font-heading font-semibold transition-all",
+                pathname.startsWith("/admin/services")
+                  ? "bg-brand-soft text-brand border-l-2 border-brand font-bold"
+                  : "text-ink-muted hover:bg-panel-2 hover:text-ink"
               )}
             >
-              <Icon
+              <Layers
                 className={cn(
                   "h-4 w-4 shrink-0",
-                  isActive
-                    ? "text-brand "
-                    : "text-ink-subtle "
+                  pathname.startsWith("/admin/services")
+                    ? "text-brand"
+                    : "text-ink-subtle"
                 )}
               />
-              <span>{item.name}</span>
+              <span>Services Management</span>
             </Link>
-          );
-        })}
+
+            {/* Company Management */}
+            <Link
+              href="/admin/company"
+              className={cn(
+                "flex items-center gap-3 px-3 py-2 rounded-[2px] text-xs font-heading font-semibold transition-all",
+                pathname.startsWith("/admin/company")
+                  ? "bg-brand-soft text-brand border-l-2 border-brand font-bold"
+                  : "text-ink-muted hover:bg-panel-2 hover:text-ink"
+              )}
+            >
+              <Building2
+                className={cn(
+                  "h-4 w-4 shrink-0",
+                  pathname.startsWith("/admin/company")
+                    ? "text-brand"
+                    : "text-ink-subtle"
+                )}
+              />
+              <span>Company Management</span>
+            </Link>
+          </div>
+        </div>
       </nav>
 
       {/* Bottom Administrator Profile Card */}
@@ -145,15 +323,9 @@ export function AdminSidebar({ className }: { className?: string }) {
                 {user.roles.map((role) => (
                   <span
                     key={role}
-                    className={cn(
-                      "inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] text-[9px] font-mono uppercase font-semibold",
-                      role === "SUPER_ADMIN"
-                        ? "bg-[#FEF3C7] dark:bg-[#2A1E07] text-[#B45309] dark:text-[#FBBF24] border border-[#FDE68A] dark:border-[#78350F]"
-                        : "bg-brand-soft  text-brand-hover  border border-brand/40 "
-                    )}
+                    className="inline-flex items-center px-1.5 py-0.5 rounded-[2px] text-[10px] font-mono font-medium bg-brand-soft text-brand border border-brand/20"
                   >
-                    <Shield className="h-2.5 w-2.5" />
-                    <span>{role.replace("_", " ")}</span>
+                    {role}
                   </span>
                 ))}
               </div>

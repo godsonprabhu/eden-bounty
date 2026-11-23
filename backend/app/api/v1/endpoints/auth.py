@@ -71,6 +71,7 @@ from app.services.portal_auth import (
     record_failed_sign_in,
 )
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -246,6 +247,7 @@ async def login(
     )
 
     role_ids = [role.id for role in user.roles]
+    redirect_target = "/admin/change-password" if getattr(user, "must_change_password", False) else "/admin"
 
     return LoginResponseEnvelope(
         success=True,
@@ -257,10 +259,11 @@ async def login(
                 last_name=user.last_name,
                 job_title=user.job_title,
                 roles=role_ids,
+                must_change_password=getattr(user, "must_change_password", False),
             ),
             csrf_token=csrf_token,
             account_type="ADMIN",
-            redirect_to="/admin",
+            redirect_to=redirect_target,
         ),
     )
 
@@ -329,6 +332,7 @@ async def get_me(
             last_name=user.last_name,
             job_title=user.job_title,
             roles=role_ids,
+            must_change_password=getattr(user, "must_change_password", False),
             last_login_at=user.last_login_at,
             csrf_token=session.csrf_token,
         ),
@@ -375,7 +379,10 @@ async def register(
     # 4. Hash password with Argon2id
     password_hash = hash_password(payload.password)
 
-    # 5. Create unverified portal user
+    now = datetime.now(UTC)
+    auto_verify = settings.should_auto_verify_on_register
+
+    # 5. Create portal user (auto-verified in preview/development mode without SMTP)
     new_user = PortalUser(
         email=normalized_email,
         password_hash=password_hash,
@@ -385,16 +392,27 @@ async def register(
         contact_number=payload.contact_number.strip() if payload.contact_number else None,
         country=payload.country.strip() if payload.country else None,
         is_active=True,
-        email_verified_at=None,
+        email_verified_at=now if auto_verify else None,
         created_by_admin_id=None,
     )
     db.add(new_user)
     await db.flush()
 
-    # 6. Issue email verification token
-    issued = await issue_link(db, new_user, TOKEN_PURPOSE_VERIFY, request=request)
-    if issued.delivery == DELIVERY_EMAIL:
-        await _send_link_email(new_user.email, new_user.full_name, issued)
+    # 6. Issue email verification token (when verification is required)
+    if auto_verify:
+        delivery = "AUTO_VERIFIED"
+        message = "Account created successfully. You may now sign in."
+    else:
+        issued = await issue_link(db, new_user, TOKEN_PURPOSE_VERIFY, request=request)
+        delivery = issued.delivery
+        if issued.delivery == DELIVERY_EMAIL:
+            await _send_link_email(new_user.email, new_user.full_name, issued)
+            message = "Account created successfully. A verification link has been sent to your email address."
+        else:
+            message = (
+                "Account created successfully. Because email delivery is operating in manual verification mode, "
+                "your activation link must be retrieved through an authorized administrator."
+            )
 
     record_security_event(
         db,
@@ -402,26 +420,17 @@ async def register(
         "portal_users",
         new_user.id,
         actor_email=new_user.email,
-        new_state={"role": payload.role, "delivery": issued.delivery},
+        new_state={"role": payload.role, "delivery": delivery, "auto_verified": auto_verify},
         request=request,
     )
     await db.commit()
     await db.refresh(new_user)
 
-    message = (
-        "Account created successfully. A verification link has been sent to your email address."
-        if issued.delivery == DELIVERY_EMAIL
-        else (
-            "Account created successfully. Because email delivery is operating in manual verification mode, "
-            "your activation link must be retrieved through an authorized administrator."
-        )
-    )
-
     return RegisterResponseEnvelope(
         success=True,
         data=RegisterResponseData(
             user=PortalUserPublic.model_validate(new_user),
-            delivery=issued.delivery,
+            delivery=delivery,
             verification_link=None,
             message=message,
         ),
@@ -501,7 +510,7 @@ async def google_auth_url(
         )
 
     state = generate_oauth_state(role, settings.APP_SECRET_KEY)
-    redirect_uri = f"{settings.PUBLIC_SITE_URL.rstrip('/')}/api/v1/auth/google/callback"
+    redirect_uri = f"{settings.PUBLIC_SITE_URL.rstrip('/')}/auth/google/callback"
     params = {
         "client_id": settings.GOOGLE_CLIENT_ID,
         "redirect_uri": redirect_uri,
@@ -520,6 +529,19 @@ async def google_auth_url(
     )
 
 
+@router.get(
+    "/google/callback",
+    summary="Google OAuth 2.0 browser redirect handler",
+)
+async def google_callback_redirect(request: Request):
+    """Handles direct browser redirects from Google and forwards them to the frontend callback view."""
+    qs = str(request.query_params)
+    dest = f"{settings.PUBLIC_SITE_URL.rstrip('/')}/auth/google/callback"
+    if qs:
+        dest = f"{dest}?{qs}"
+    return RedirectResponse(url=dest, status_code=status.HTTP_303_SEE_OTHER)
+
+
 @router.post(
     "/google/callback",
     response_model=LoginResponseEnvelope,
@@ -536,14 +558,21 @@ async def google_callback(
 
     # 1. Verify state token HMAC and expiration
     valid_state, state_role = verify_oauth_state(payload.state, settings.APP_SECRET_KEY)
-    if not valid_state or state_role != payload.role:
+    if not valid_state or not state_role:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid or expired Google OAuth state. Please try again.",
         )
 
+    effective_role = payload.role or state_role
+    if payload.role and payload.role != state_role:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="State token role does not match request role.",
+        )
+
     # 2. Role gating
-    if payload.role not in (PORTAL_ROLE_CUSTOMER, PORTAL_ROLE_INVESTOR):
+    if effective_role not in (PORTAL_ROLE_CUSTOMER, PORTAL_ROLE_INVESTOR):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Google authentication is not permitted for administrative roles.",
@@ -555,7 +584,7 @@ async def google_callback(
     google_id: str
     name: str
 
-    if settings.APP_ENV == "test" and payload.code.startswith("test-google-code:"):
+    if (settings.APP_ENV in ("test", "preview", "development")) and payload.code.startswith("test-google-code:"):
         parts = payload.code.split(":")
         email = parts[1].strip().lower()
         google_id = parts[2] if len(parts) > 2 else f"google-{hash_session_token(email)[:16]}"
@@ -566,7 +595,7 @@ async def google_callback(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Google OAuth credentials are not configured on this server.",
             )
-        redirect_uri = f"{settings.PUBLIC_SITE_URL.rstrip('/')}/api/v1/auth/google/callback"
+        redirect_uri = f"{settings.PUBLIC_SITE_URL.rstrip('/')}/auth/google/callback"
         token_url = "https://oauth2.googleapis.com/token"
         async with httpx.AsyncClient(timeout=10.0) as client:
             token_resp = await client.post(
@@ -619,7 +648,7 @@ async def google_callback(
     user = (await db.execute(portal_stmt)).scalar_one_or_none()
 
     if user:
-        if user.role != payload.role:
+        if user.role != effective_role:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"This account is registered for the {user.role.lower()} portal. Please sign in through the correct portal.",
@@ -640,7 +669,7 @@ async def google_callback(
         user = PortalUser(
             email=email,
             password_hash=make_unusable_password(),
-            role=payload.role,
+            role=effective_role,
             full_name=name,
             is_active=True,
             email_verified_at=now,
@@ -652,11 +681,11 @@ async def google_callback(
 
     record_security_event(
         db,
-        f"GOOGLE_AUTH_LOGIN_{payload.role}",
+        f"GOOGLE_AUTH_LOGIN_{effective_role}",
         "portal_users",
         user.id,
         actor_email=user.email,
-        new_state={"role": payload.role, "google_id_linked": True},
+        new_state={"role": effective_role, "google_id_linked": True},
         request=request,
     )
     await db.commit()

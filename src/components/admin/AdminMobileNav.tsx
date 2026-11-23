@@ -12,7 +12,14 @@ import {
   Shield,
   LogOut,
   Sun,
-  Moon, Landmark, PackageCheck, Users } from "lucide-react";
+  Moon,
+  Landmark,
+  PackageCheck,
+  Users,
+  TrendingUp,
+  Layers,
+  Building2,
+} from "lucide-react";
 import { useAdminAuth } from "@/context/AdminAuthContext";
 import { useTheme } from "@/context/ThemeContext";
 import { CorporateLogo } from "@/components/ui/CorporateLogo";
@@ -183,6 +190,52 @@ export function AdminMobileNav({ isOpen, onClose }: AdminMobileNavProps) {
                 <span>Audit Ledger</span>
               </Link>
             )}
+
+            <div className="pt-2 px-3 py-1.5 text-[10px] font-mono uppercase tracking-wider text-ink-subtle">
+              Management &amp; CMS
+            </div>
+
+            <Link
+              href="/admin/investor-management"
+              onClick={onClose}
+              className={cn(
+                "flex items-center gap-3 px-3 py-2.5 rounded-[2px] text-xs font-heading font-semibold transition-all",
+                pathname.startsWith("/admin/investor-management")
+                  ? "bg-brand-soft text-brand border-l-2 border-brand"
+                  : "text-ink-muted hover:bg-panel-2"
+              )}
+            >
+              <TrendingUp className="h-4 w-4" />
+              <span>Investor Management</span>
+            </Link>
+
+            <Link
+              href="/admin/services"
+              onClick={onClose}
+              className={cn(
+                "flex items-center gap-3 px-3 py-2.5 rounded-[2px] text-xs font-heading font-semibold transition-all",
+                pathname.startsWith("/admin/services")
+                  ? "bg-brand-soft text-brand border-l-2 border-brand"
+                  : "text-ink-muted hover:bg-panel-2"
+              )}
+            >
+              <Layers className="h-4 w-4" />
+              <span>Services Management</span>
+            </Link>
+
+            <Link
+              href="/admin/company"
+              onClick={onClose}
+              className={cn(
+                "flex items-center gap-3 px-3 py-2.5 rounded-[2px] text-xs font-heading font-semibold transition-all",
+                pathname.startsWith("/admin/company")
+                  ? "bg-brand-soft text-brand border-l-2 border-brand"
+                  : "text-ink-muted hover:bg-panel-2"
+              )}
+            >
+              <Building2 className="h-4 w-4" />
+              <span>Company Management</span>
+            </Link>
           </nav>
         </div>
 

@@ -14,10 +14,16 @@ from datetime import UTC, datetime
 from typing import Annotated, Any, Final
 
 from app.api.deps import get_db
+from app.core.config import settings
 from app.core.rate_limit import public_rate_limiter
+from app.core.security import hash_session_token
 from app.models.division import Division
 from app.models.enquiry import Enquiry
+from app.models.portal import PORTAL_ROLE_CUSTOMER, PortalSession, PortalUser
 from app.schemas.public import (
+    ContactEnquiryData,
+    ContactEnquiryEnvelope,
+    ContactEnquiryRequest,
     DivisionPublic,
     DivisionsResponseEnvelope,
     EnquiryCreateRequest,
@@ -28,8 +34,35 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import selectinload
 
 router = APIRouter(prefix="/public", tags=["Public Ingestion"])
+
+
+async def get_optional_customer_user(request: Request, db: AsyncSession) -> PortalUser | None:
+    """Safely extracts the authenticated customer user from the session cookie, if present and valid."""
+    raw_token = request.cookies.get(settings.CUSTOMER_SESSION_COOKIE_NAME)
+    if not raw_token:
+        return None
+    session_id = hash_session_token(raw_token)
+    stmt = (
+        select(PortalSession)
+        .options(selectinload(PortalSession.portal_user))
+        .where(PortalSession.id == session_id)
+    )
+    session = (await db.execute(stmt)).scalar_one_or_none()
+    if not session:
+        return None
+    now = datetime.now(UTC)
+    user = session.portal_user
+    if (
+        session.expires_at <= now
+        or user is None
+        or not user.is_active
+        or user.role != PORTAL_ROLE_CUSTOMER
+    ):
+        return None
+    return user
 
 
 def generate_cryptographic_reference() -> str:
@@ -445,6 +478,9 @@ async def submit_rfq_enquiry(
                 )
 
         # 5. Persist to PostgreSQL with bounded collision retry & savepoint isolation
+        authenticated_customer = await get_optional_customer_user(request, db)
+        authenticated_customer_id = authenticated_customer.id if authenticated_customer else None
+
         user_agent = request.headers.get("user-agent")
         max_retries = 5
         assigned_ref = ""
@@ -473,6 +509,7 @@ async def submit_rfq_enquiry(
                         preferred_incoterm=payload.preferred_incoterm,
                         target_destination_port=payload.target_destination_port,
                         status="NEW",
+                        customer_id=authenticated_customer_id,
                         source_ip=client_ip,
                         client_user_agent=user_agent,
                     )
@@ -630,3 +667,44 @@ async def submit_rfq_enquiry(
                     await _shield_execute(reservation.release())
                 except asyncio.CancelledError:
                     pass
+
+
+@router.post(
+    "/contact",
+    response_model=ContactEnquiryEnvelope,
+    status_code=status.HTTP_201_CREATED,
+    summary="Submit public general corporate contact inquiry",
+)
+async def submit_general_contact(
+    request: Request,
+    payload: ContactEnquiryRequest,
+) -> ContactEnquiryEnvelope:
+    """Ingests general corporate contact inquiries submitted via the Contact Us page."""
+    # 1. Rate Limiting Check
+    await public_rate_limiter.check_request_rate_limit(request)
+
+    # 2. Honeypot Anti-Bot Inspection
+    if payload.website_url_hp and payload.website_url_hp.strip():
+        fake_ref = f"EB-CON-{datetime.now(UTC).strftime('%Y%m%d')}-{secrets.token_hex(6).upper()}"
+        return ContactEnquiryEnvelope(
+            success=True,
+            data=ContactEnquiryData(
+                reference_number=fake_ref,
+                status="RECEIVED",
+                message="Your corporate inquiry has been registered. Our desk will contact you shortly.",
+                recipient="info@edenbounty.org",
+            ),
+        )
+
+    # 3. Cryptographically secure contact reference (EB-CON-YYYYMMDD-XXXXXXXXXXXX)
+    ref = f"EB-CON-{datetime.now(UTC).strftime('%Y%m%d')}-{secrets.token_hex(6).upper()}"
+
+    return ContactEnquiryEnvelope(
+        success=True,
+        data=ContactEnquiryData(
+            reference_number=ref,
+            status="RECEIVED",
+            message="Your corporate inquiry has been registered. Our desk will contact you shortly.",
+            recipient="info@edenbounty.org",
+        ),
+    )

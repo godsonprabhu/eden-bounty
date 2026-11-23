@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
-import { useRouter } from "next/navigation";
+import React, { useState, useEffect, useCallback, Suspense } from "react";
+import { useRouter, usePathname } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { useAdminAuth } from "@/context/AdminAuthContext";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
@@ -16,18 +16,26 @@ export default function AdminDashboardLayout({
   children: React.ReactNode;
 }) {
   const router = useRouter();
-  const { isAuthenticated, isLoading } = useAdminAuth();
+  const pathname = usePathname();
+  const { user, isAuthenticated, isLoading } = useAdminAuth();
   const { theme } = useTheme();
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
   const handleOpenMobileNav = useCallback(() => setIsMobileNavOpen(true), []);
   const handleCloseMobileNav = useCallback(() => setIsMobileNavOpen(false), []);
 
-  // Protected route enforcement
+  // Protected route enforcement & First Login password change requirement
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
       router.replace("/login");
+    } else if (
+      !isLoading &&
+      isAuthenticated &&
+      user?.must_change_password &&
+      pathname !== "/admin/change-password"
+    ) {
+      router.replace("/admin/change-password");
     }
-  }, [isLoading, isAuthenticated, router]);
+  }, [isLoading, isAuthenticated, user?.must_change_password, pathname, router]);
 
   // Loading state during initial session restoration
   if (isLoading) {
@@ -53,11 +61,34 @@ export default function AdminDashboardLayout({
     return null;
   }
 
+  // If first login password change is required, block other dashboard pages
+  if (user?.must_change_password && pathname !== "/admin/change-password") {
+    return (
+      <div className="eb-backdrop min-h-screen flex flex-col items-center justify-center text-ink p-4">
+        <div className="eb-glass-strong max-w-md w-full p-6 rounded-[2px] border border-amber-500/40 text-center space-y-4">
+          <CorporateLogo size="md" variant={theme === "dark" ? "dark" : "light"} withSubtitle={false} />
+          <div className="space-y-1">
+            <h2 className="text-sm font-heading font-bold text-ink">First Login Required</h2>
+            <p className="text-xs text-ink-muted">
+              A temporary password is active on your account. You must change your password before accessing the administrative console.
+            </p>
+          </div>
+          <div className="flex items-center justify-center gap-2 text-xs font-mono text-brand">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            <span>Redirecting to password setup...</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="eb-backdrop min-h-screen flex text-ink">
       {/* Desktop Sidebar (hidden on mobile, visible on lg) */}
       <div className="hidden lg:block w-64 shrink-0">
-        <AdminSidebar className="fixed inset-y-0 left-0 w-64" />
+        <Suspense fallback={<aside className="w-64 h-full eb-glass-strong" />}>
+          <AdminSidebar className="fixed inset-y-0 left-0 w-64" />
+        </Suspense>
       </div>
 
       {/* Mobile Off-Canvas Navigation */}

@@ -189,7 +189,7 @@ class Settings(BaseSettings):
     CLAMAV_PORT: int = Field(default=3310, ge=1, le=65535, description="clamd TCP port")
     CLAMAV_TIMEOUT_SECONDS: float = Field(default=30.0, gt=0, description="clamd connect/scan timeout")
     PRIVATE_STORAGE_DIR: str = Field(
-        default="private_storage",
+        default="/var/lib/edenbounty/private",
         description=(
             "Directory for confidential investor documents. Must be outside any web-served path; "
             "files are only released through authenticated download endpoints."
@@ -300,6 +300,26 @@ class Settings(BaseSettings):
         default="info@edenbounty.org",
         description="Recipient address for operational notifications and security alerts",
     )
+    AUTO_VERIFY_ON_REGISTER: bool | None = Field(
+        default=None,
+        description="Optionally forces auto-verification of self-registered accounts on or off.",
+    )
+
+    @property
+    def should_auto_verify_on_register(self) -> bool:
+        """Determines whether self-registered portal accounts are automatically email-verified.
+
+        - If AUTO_VERIFY_ON_REGISTER is explicitly configured, its value is respected.
+        - In verified production (is_production=True), defaults to False (email verification required).
+        - In automated test suite (APP_ENV='test'), defaults to False (preserves verification test workflows).
+        - In non-production preview / development environments when live SMTP is disabled,
+          defaults to True so that prospective customers can register and immediately log in.
+        """
+        if self.AUTO_VERIFY_ON_REGISTER is not None:
+            return self.AUTO_VERIFY_ON_REGISTER
+        if not self.is_production and (self.APP_ENV or "").strip().lower() != "test" and not self.SMTP_ENABLED:
+            return True
+        return False
 
     @property
     def is_production(self) -> bool:
@@ -379,7 +399,9 @@ class Settings(BaseSettings):
         """Determines if the session cookie must have the Secure flag set."""
         if self.SESSION_COOKIE_SECURE_OVERRIDE is not None:
             return self.SESSION_COOKIE_SECURE_OVERRIDE
-        if self.PREVIEW_ORIGIN and self.PREVIEW_ORIGIN.startswith("https://"):
+        if (self.PREVIEW_ORIGIN and self.PREVIEW_ORIGIN.startswith("https://")) or (
+            self.PUBLIC_SITE_URL and self.PUBLIC_SITE_URL.startswith("https://")
+        ):
             return True
         return self.is_production
 

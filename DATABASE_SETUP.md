@@ -72,7 +72,17 @@ The active graph has one head:
   → 0009_account_security
   → 0010_registration_verification
   → 0011_consolidate_building_promotions
-  → 0012_deactivate_shisha_and_axe_oil (current head)
+  → 0012_deactivate_shisha_and_axe_oil
+  → 0013_password_reset_otp
+  → 0014_cms_investor_services_company
+  → 0015_correct_division_codes_and_director_cleanup
+  → 0016_correct_service_images
+  → 0017_investor_comments
+  → 0018_investor_alert_preferences
+  → 0019_investor_specific_kit_and_dividends
+  → 0020_admin_must_change_password
+  → 0021_director_photo_storage_key
+  → 0022_investor_content_visibility_and_storage_key (current head)
 ```
 ### Deferred migration revisions
 
@@ -192,7 +202,7 @@ $DC --profile ops run --rm seed
 $DC --profile ops run --rm create-admin
 ```
 
-The migration command is `alembic upgrade head` and should finish at `0012_deactivate_shisha_and_axe_oil`.
+The migration command is `alembic upgrade head` and should finish at `0022_investor_content_visibility_and_storage_key`.
 Seed affects reference divisions and roles only. The admin CLI prompts for the initial staging
 SUPER_ADMIN password without echoing it. Do not run these commands with `.env`, `.env.production`,
 or any database URL other than the specifically provisioned staging URL.

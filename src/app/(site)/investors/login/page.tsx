@@ -2,16 +2,19 @@
 
 import { useEffect, useId, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AlertCircle, ArrowLeft, ArrowRight, Eye, EyeOff, Loader2, Lock, Mail } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { BrandMark, Shell } from "@/components/site/primitives";
+import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 
 const inputCls =
   "eb-glass-inset block min-h-[3.25rem] w-full pl-11 text-[0.95rem] text-ink placeholder:text-ink-subtle/80 transition-[border-color,box-shadow] duration-300 focus-visible:border-brand focus-visible:shadow-[0_0_0_4px_var(--eb-glow)] focus-visible:outline-none disabled:opacity-50";
 
 export default function InvestorLoginPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const targetSection = searchParams.get("section") || "highlights";
   const emailId = useId();
   const passwordId = useId();
   const [email, setEmail] = useState("");
@@ -19,17 +22,33 @@ export default function InvestorLoginPage() {
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [testCreds, setTestCreds] = useState<{
+    customer?: { email: string; password: string };
+    investor?: { email: string; password: string };
+    admin?: { email: string; password: string };
+  } | null>(null);
+
+  useEffect(() => {
+    fetch("/api/auth/test-credentials")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && data.investor) {
+          setTestCreds(data);
+        }
+      })
+      .catch(() => undefined);
+  }, []);
 
   // Already signed in as an investor: go straight to the dashboard.
   useEffect(() => {
     let active = true;
     api("/investor/me")
-      .then(() => active && router.replace("/investors/portal"))
+      .then(() => active && router.replace(`/investors/portal?section=${targetSection}`))
       .catch(() => undefined);
     return () => {
       active = false;
     };
-  }, [router]);
+  }, [router, targetSection]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -42,7 +61,7 @@ export default function InvestorLoginPage() {
     setBusy(true);
     try {
       await api("/investor/login", { method: "POST", body: { email: email.trim(), password } });
-      router.replace("/investors/portal");
+      router.replace(`/investors/portal?section=${targetSection}`);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) setError("Invalid email or password.");
       else if (err instanceof ApiError && err.status === 403) setError(err.detail || "Please verify your email address before signing in.");
@@ -93,7 +112,17 @@ export default function InvestorLoginPage() {
               </div>
             )}
 
-            <form onSubmit={submit} noValidate aria-label="Investor sign in" className="mt-8 space-y-5">
+            <div className="mt-8 space-y-3">
+              <GoogleSignInButton role="INVESTOR" label="Continue with Google (Investor)" />
+              <div className="relative flex items-center justify-center my-4">
+                <div className="border-t border-line w-full" />
+                <span className="bg-panel px-3 text-[10px] font-mono uppercase tracking-widest text-ink-subtle shrink-0">
+                  Or Sign In with Corporate Email
+                </span>
+              </div>
+            </div>
+
+            <form onSubmit={submit} noValidate aria-label="Investor sign in" className="space-y-5">
               <div>
                 <label htmlFor={emailId} className="mb-2 block font-mono text-[0.66rem] uppercase tracking-[0.2em] text-ink-muted">Email</label>
                 <div className="relative">
@@ -104,7 +133,22 @@ export default function InvestorLoginPage() {
               <div>
                 <div className="mb-2 flex items-baseline justify-between gap-3">
                   <label htmlFor={passwordId} className="block font-mono text-[0.66rem] uppercase tracking-[0.2em] text-ink-muted">Password</label>
-                  <Link href="/forgot-password?from=investor" className="text-xs text-ink-subtle underline decoration-line-strong underline-offset-4 hover:text-brand">Forgot password?</Link>
+                  <div className="flex items-center gap-3">
+                    {testCreds?.investor && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEmail(testCreds.investor?.email || "");
+                          setPassword(testCreds.investor?.password || "");
+                          setError(null);
+                        }}
+                        className="font-mono text-[0.62rem] text-brand hover:underline cursor-pointer"
+                      >
+                        Fill test credentials
+                      </button>
+                    )}
+                    <Link href="/forgot-password?from=investor" className="text-xs text-ink-subtle underline decoration-line-strong underline-offset-4 hover:text-brand">Forgot password?</Link>
+                  </div>
                 </div>
                 <div className="relative">
                   <Lock className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-subtle" aria-hidden="true" />
@@ -152,8 +196,8 @@ export default function InvestorLoginPage() {
             </div>
 
             <div className="mt-8 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-line pt-6 text-xs text-ink-subtle">
-              <Link href="/investors" className="inline-flex min-h-11 items-center gap-2 font-mono uppercase tracking-[0.18em] hover:text-brand">
-                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Investor overview
+              <Link href="/" className="inline-flex min-h-11 items-center gap-2 font-mono uppercase tracking-[0.18em] hover:text-brand">
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Main website
               </Link>
               <Link href="/register?role=investor" className="min-h-11 content-center font-semibold text-brand underline decoration-brand underline-offset-4 hover:text-brand-hover">
                 Create an Investor Account →

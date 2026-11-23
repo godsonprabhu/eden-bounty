@@ -75,3 +75,25 @@ class AccountEmailRegistry(Base):
         ),
         CheckConstraint("email_normalized = lower(btrim(email_normalized))", name="ck_account_email_registry_normalized"),
     )
+
+
+class PortalPasswordResetOtp(Base):
+    __tablename__ = "portal_password_reset_otps"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    portal_user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("portal_users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # Salted SHA-256 digest of the 6-digit OTP. The raw OTP is never stored in plaintext.
+    otp_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    salt: Mapped[str] = mapped_column(String(32), nullable=False)
+    attempts: Mapped[int] = mapped_column(nullable=False, default=0)
+    max_attempts: Mapped[int] = mapped_column(nullable=False, default=5)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Single-use reset ticket issued upon successful OTP verification, valid for 10 minutes to set new password
+    reset_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    requested_ip: Mapped[str | None] = mapped_column(String(45), nullable=True)
+

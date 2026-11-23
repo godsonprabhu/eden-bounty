@@ -99,6 +99,18 @@ class PortalUser(Base):
     sessions: Mapped[list["PortalSession"]] = relationship(
         "PortalSession", back_populates="portal_user", cascade="all, delete-orphan"
     )
+    comments: Mapped[list["InvestorComment"]] = relationship(
+        "InvestorComment", back_populates="portal_user", cascade="all, delete-orphan"
+    )
+    alert_preferences: Mapped["InvestorAlertPreference | None"] = relationship(
+        "InvestorAlertPreference", back_populates="portal_user", uselist=False, cascade="all, delete-orphan"
+    )
+    kit_documents: Mapped[list["InvestorKitDocument"]] = relationship(
+        "InvestorKitDocument", back_populates="portal_user", cascade="all, delete-orphan"
+    )
+    dividends: Mapped[list["InvestorDividend"]] = relationship(
+        "InvestorDividend", back_populates="portal_user", cascade="all, delete-orphan"
+    )
 
     @property
     def invitation_pending(self) -> bool:
@@ -340,3 +352,116 @@ class InvestorUpdate(Base):
     )
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
+
+
+COMMENT_STATUSES = ("NEW", "REVIEWED", "REPLIED")
+
+
+class InvestorComment(Base):
+    """An investor question, inquiry or feedback submitted via Investor Alerts."""
+
+    __tablename__ = "investor_comments"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    investor_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("portal_users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    subject: Mapped[str] = mapped_column(String(200), nullable=False)
+    comment: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="NEW", nullable=False, index=True)
+    admin_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+
+    portal_user: Mapped["PortalUser"] = relationship("PortalUser", back_populates="comments")
+
+    __table_args__ = (CheckConstraint(_in_list("status", COMMENT_STATUSES), name="ck_investor_comments_status"),)
+
+
+class InvestorAlertPreference(Base):
+    """Investor publication alert subscriptions."""
+
+    __tablename__ = "investor_alert_preferences"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    investor_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("portal_users.id", ondelete="CASCADE"), nullable=False, unique=True, index=True
+    )
+    email: Mapped[str] = mapped_column(String(255), nullable=False)
+    disclosure: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    financial_statement: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    annual_report: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    announcements: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    consent: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+
+    portal_user: Mapped["PortalUser"] = relationship("PortalUser", back_populates="alert_preferences")
+
+
+class InvestorKitDocument(Base):
+    """An investor kit document assigned specifically to one investor."""
+
+    __tablename__ = "investor_kit_documents"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    investor_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("portal_users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    category: Mapped[str] = mapped_column(String(100), default="Investor Pack", nullable=False)
+    financial_year: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    document_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    document_filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    document_size: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    storage_key: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    is_published: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False, index=True)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    display_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_by_admin_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("admin_users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+
+    portal_user: Mapped["PortalUser"] = relationship("PortalUser", back_populates="kit_documents")
+
+
+class InvestorDividend(Base):
+    """A dividend record assigned specifically to one investor."""
+
+    __tablename__ = "investor_dividends"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    investor_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("portal_users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    financial_year: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    period: Mapped[str] = mapped_column(String(50), default="Interim", nullable=False)
+    dividend_rate: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    gross_amount: Mapped[Decimal | None] = mapped_column(Numeric(12, 4), nullable=True)
+    net_amount: Mapped[Decimal | None] = mapped_column(Numeric(12, 4), nullable=True)
+    currency: Mapped[str] = mapped_column(String(10), default="MYR", nullable=False)
+    payout_policy: Mapped[str] = mapped_column(String(100), default="Payout: Based on actuals", nullable=False)
+    status: Mapped[str] = mapped_column(String(30), default="Announced", nullable=False, index=True)
+    declaration_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    record_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    payment_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    document_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    document_filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    document_size: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    storage_key: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    is_published: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False, index=True)
+    display_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_by_admin_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("admin_users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+
+    portal_user: Mapped["PortalUser"] = relationship("PortalUser", back_populates="dividends")
+
+
+

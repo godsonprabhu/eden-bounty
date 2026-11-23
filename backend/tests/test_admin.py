@@ -841,11 +841,25 @@ async def test_15_administrators_directory_data_minimization(
 
     # Strict data minimization check
     first_entry = assignees[0]
-    allowed_keys = {"id", "first_name", "last_name", "email", "job_title", "roles"}
+    allowed_keys = {
+        "id",
+        "first_name",
+        "last_name",
+        "email",
+        "job_title",
+        "roles",
+        "is_active",
+        "must_change_password",
+        "last_login_at",
+        "created_at",
+    }
     assert set(first_entry.keys()) == allowed_keys
     assert "password_hash" not in first_entry
+    assert "totp_secret" not in first_entry
     assert "csrf_token" not in first_entry
+    assert "session_token" not in first_entry
     assert "failed_login_attempts" not in first_entry
+    assert "deleted_at" not in first_entry
 
 
 # ==============================================================================

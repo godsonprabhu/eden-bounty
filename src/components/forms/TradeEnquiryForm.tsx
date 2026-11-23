@@ -36,6 +36,8 @@ import {
 import { useNetworkStatus } from "@/hooks/useNetworkStatus";
 import { useToast } from "@/hooks/useToast";
 import { FormErrorSummary } from "@/components/ui/states";
+import Link from "next/link";
+import { api } from "@/lib/api";
 
 export interface FormData {
   divisionId: string;
@@ -97,7 +99,7 @@ function createIdempotencyKey(): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-// Division icon mapping matching Trading Divisions section
+// Division icon mapping matching Business Divisions section
 const DIVISION_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   "mineral-water": Droplets,
   "scrap-trading": Recycle,
@@ -296,6 +298,56 @@ export function TradeEnquiryForm({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const submissionIdempotencyRef = useRef<{ payloadSignature: string; key: string } | null>(null);
 
+  // Authenticated customer auto-population
+  const [authenticatedCustomer, setAuthenticatedCustomer] = useState<{
+    id: string;
+    fullName: string;
+    email: string;
+    companyName?: string;
+    contactNumber?: string;
+    country?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    let isMounted = true;
+    api<{
+      id: string;
+      email: string;
+      full_name: string;
+      company_name?: string | null;
+      contact_number?: string | null;
+      country?: string | null;
+    }>("/customer/me")
+      .then((cust) => {
+        if (!isMounted || !cust?.email) return;
+        setAuthenticatedCustomer({
+          id: cust.id,
+          fullName: cust.full_name,
+          email: cust.email,
+          companyName: cust.company_name || undefined,
+          contactNumber: cust.contact_number || undefined,
+          country: cust.country || undefined,
+        });
+
+        // Prepopulate only empty fields to respect any user input
+        setFormData((prev) => ({
+          ...prev,
+          fullName: prev.fullName || cust.full_name || "",
+          businessEmail: prev.businessEmail || cust.email || "",
+          companyName: prev.companyName || cust.company_name || "",
+          contactNumber: prev.contactNumber || cust.contact_number || "",
+          country: prev.country || cust.country || "Malaysia",
+        }));
+      })
+      .catch(() => {
+        // Visitor is not signed in as a customer; anonymous enquiry continues normally
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
   const handleFocusField = useCallback((field: string) => {
     const el = document.getElementById(`${formUid}-${field}`);
     if (el) {
@@ -384,7 +436,7 @@ export function TradeEnquiryForm({
   const validateField = (field: keyof FormData, value: string): string | undefined => {
     switch (field) {
       case "divisionId":
-        if (!value.trim()) return "Please select a commercial trading division.";
+        if (!value.trim()) return "Please select a commercial business division.";
         if (!businessDivisions.some((d) => d.id === value.trim())) {
           return "Invalid commercial division identifier.";
         }
@@ -701,6 +753,7 @@ export function TradeEnquiryForm({
           Accept: "application/json",
           "Idempotency-Key": idempotencyKey,
         },
+        credentials: "include",
         body: JSON.stringify(payload),
       });
 
@@ -954,6 +1007,21 @@ export function TradeEnquiryForm({
               title="Please Correct Contact Details"
               onFieldClick={handleFocusField}
             />
+
+            {/* Authenticated Customer Prepopulation Notice */}
+            {authenticatedCustomer && (
+              <div className="flex items-start gap-2.5 rounded-[2px] border border-brand/40 bg-brand/5 p-3.5 text-xs text-ink">
+                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-brand" />
+                <div className="flex-1 space-y-0.5">
+                  <span className="font-semibold text-ink block">
+                    Signed in as <strong className="text-brand">{authenticatedCustomer.fullName}</strong> ({authenticatedCustomer.email})
+                  </span>
+                  <span className="text-[11px] text-ink-muted block">
+                    Details loaded from your verified customer account. You may adjust any contact details for this specific inquiry if needed.
+                  </span>
+                </div>
+              </div>
+            )}
 
             <div className="space-y-4 w-full min-w-0 max-w-full">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 w-full min-w-0">
@@ -1444,6 +1512,16 @@ export function TradeEnquiryForm({
 
                 {/* Buttons */}
                 <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+                  {authenticatedCustomer && (
+                    <Link
+                      href="/account/enquiries"
+                      className="w-full sm:w-auto inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[2px] bg-brand text-brand-ink px-5 py-2 font-heading text-xs font-semibold uppercase tracking-wider hover:bg-brand-hover transition-all cursor-pointer shadow-sm"
+                    >
+                      <ArrowRight className="h-4 w-4" />
+                      <span>View in Customer Inquiries</span>
+                    </Link>
+                  )}
+
                   <button
                     type="button"
                     onClick={handleCopy}
@@ -1456,7 +1534,7 @@ export function TradeEnquiryForm({
                   <button
                     type="button"
                     onClick={handleReset}
-                    className="w-full sm:w-auto inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[2px] bg-brand text-brand-ink px-5 py-2 font-heading text-xs font-semibold uppercase tracking-wider hover:bg-brand-hover transition-all cursor-pointer shadow-sm"
+                    className="w-full sm:w-auto inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[2px] border border-line bg-panel-2 px-5 py-2 font-heading text-xs font-semibold uppercase tracking-wider text-ink hover:bg-panel transition-all cursor-pointer"
                   >
                     <RotateCcw className="h-4 w-4" />
                     <span>Submit Another RFQ</span>

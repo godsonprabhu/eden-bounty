@@ -20,6 +20,9 @@ import { ServiceImageSlider } from "@/components/site/ServiceImageSlider";
 import { TradeEnquiryForm } from "@/components/forms/TradeEnquiryForm";
 import { businessDivisions } from "@/data/divisions";
 import { siteConfig } from "@/config/site";
+import type { DivisionItem } from "@/types";
+
+export const dynamic = "force-dynamic";
 
 interface ServicePageProps {
   params: Promise<{ slug: string }>;
@@ -29,9 +32,47 @@ export function generateStaticParams() {
   return businessDivisions.filter((d) => d.active !== false).map((d) => ({ slug: d.id }));
 }
 
+async function getService(slug: string): Promise<DivisionItem | null> {
+  try {
+    const res = await fetch(`http://127.0.0.1:8000/api/v1/public/services/${slug}`, {
+      cache: "no-store",
+    });
+    if (res.ok) {
+      const json = await res.json();
+      const s = json.data;
+      if (s && s.is_active) {
+        return {
+          id: s.id,
+          code: s.code || `EB-DIV-${s.display_order || 1}`,
+          name: s.name,
+          sector: s.sector || "Commercial Service",
+          accentColor: s.accent_color || "#0284C7",
+          description: s.description,
+          scopeFocus: s.scope_focus || "",
+          image: s.image,
+          images: s.images && s.images.length > 0 ? s.images : [s.image],
+          href: `/services/${s.id}`,
+          highlights: s.highlights || [],
+          capabilities: s.capabilities || [],
+          specifications: s.specifications || [],
+          applications: s.applications || [],
+          productOfferings: s.product_offerings || [],
+          packagingOptions: s.packaging_options || [],
+          targetCustomers: s.target_customers || [],
+          active: s.is_active ?? true,
+        };
+      }
+    }
+  } catch {
+    // fallback
+  }
+  const fallback = businessDivisions.find((d) => d.id === slug && d.active !== false);
+  return fallback || null;
+}
+
 export async function generateMetadata({ params }: ServicePageProps): Promise<Metadata> {
   const { slug } = await params;
-  const service = businessDivisions.find((d) => d.id === slug && d.active !== false);
+  const service = await getService(slug);
   if (!service) return { title: "Service Not Found" };
 
   return {
@@ -43,7 +84,7 @@ export async function generateMetadata({ params }: ServicePageProps): Promise<Me
 
 export default async function ServiceDetailPage({ params }: ServicePageProps) {
   const { slug } = await params;
-  const service = businessDivisions.find((d) => d.id === slug && d.active !== false);
+  const service = await getService(slug);
 
   if (!service) {
     notFound();

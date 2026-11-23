@@ -1,7 +1,7 @@
-"""SQLAlchemy model for Commercial Trading Divisions.
+"""SQLAlchemy model for Commercial Business Divisions.
 
 Aligns strictly with Phase C13 database specification v2.1.0.
-Contains every commercial trading division record (EB-DIV-01 to EB-DIV-10); withdrawn ones are kept with is_active=False.
+Contains every commercial business division record (EB-DIV-01 to EB-DIV-10); withdrawn ones are kept with is_active=False.
 """
 
 from datetime import datetime
@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
 
 class Division(Base):
-    """Commercial trading division entity."""
+    """Commercial business division entity."""
 
     __tablename__ = "divisions"
 

@@ -82,13 +82,17 @@ Public customer and investor registration support optional Google OAuth 2.0 auth
 
 To enable Google sign-in:
 1. Configure an OAuth 2.0 Client ID in the Google Cloud Console under APIs & Services → Credentials.
-2. Add the staging redirect / callback URI to the authorized redirect URIs list:
-   `https://staging.edenbounty.org/api/v1/auth/google/callback`
-3. Provide the client credentials in `.env.staging`:
+2. Add the authorized redirect URIs to the OAuth client settings:
+   - `https://staging.edenbounty.org/auth/google/callback` (frontend callback view)
+   - `https://staging.edenbounty.org/api/v1/auth/google/callback` (backend API redirect fallback)
+   *(For production, replace `staging.edenbounty.org` with the canonical production domain).*
+3. Add the authorized JavaScript origin:
+   - `https://staging.edenbounty.org`
+4. Provide the client credentials in `.env.staging` (or `.env.production`):
    - `GOOGLE_CLIENT_ID=<google-client-id>`
    - `GOOGLE_CLIENT_SECRET=<google-client-secret>`
 
-Google OAuth is currently unconfigured. When `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are omitted or blank, the API safely reports OAuth as unconfigured (`{"configured": false}` at `/api/v1/auth/google/url`), and standard password-based registration and login remain fully functional.
+Google OAuth is currently unconfigured. When `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are omitted or blank, the API safely reports OAuth as unconfigured (`{"configured": false}` at `/api/v1/auth/google/url`), and the frontend interface displays an informative enterprise SSO setup notice while standard corporate password-based registration and login remain fully functional. Administrator accounts are explicitly blocked from public Google authentication.
 
 ## Staging deployment procedure
 
@@ -114,20 +118,20 @@ $DC config -q
 $DC build
 ```
 
-Verify that the codebase and container runtime contain the complete migration graph up to revision 0012:
+Verify that the codebase and container runtime contain the complete migration graph up to revision 0022:
 - On a fresh server, the host does not have Python virtual environment dependencies installed; verify Alembic directly through the built container runtime:
   ```bash
   $DC run --rm backend alembic heads
   ```
   *(Or alternatively using Docker directly: `docker run --rm edenbounty/api:${RELEASE_TAG:-latest} alembic heads`)*
-- Confirm that `alembic heads` displays `0012_deactivate_shisha_and_axe_oil (head)` before proceeding.
-- You can also inspect the repository's `backend/alembic/versions/` directory to confirm that `0012_deactivate_shisha_and_axe_oil.py` is present.
+- Confirm that `alembic heads` displays `0022_investor_content_visibility_and_storage_key (head)` before proceeding.
+- You can also inspect the repository's `backend/alembic/versions/` directory to confirm that `0022_investor_content_visibility_and_storage_key.py` is present.
 
 Before the migration, verify the database target one last time using the provider dashboard and
 the secured staging inventory. Take and verify a database backup and an encrypted document-volume
 backup (for a fresh staging install, the document volume may be empty). The development database
 is expected to remain at revision 0008. **Never point these commands at it.** Staging starts at
-an empty database and must migrate through the complete active chain to 0012:
+an empty database and must migrate through the complete active chain to 0022:
 
 ```bash
 $DC --profile ops run --rm migrate
@@ -137,13 +141,14 @@ $DC up -d
 $DC ps
 ```
 
-The `migrate` task runs `alembic upgrade head`; `head` is `0012_deactivate_shisha_and_axe_oil`.
+The `migrate` task runs `alembic upgrade head`; `head` is `0022_investor_content_visibility_and_storage_key`.
 
 The active migration chain includes:
 - **0009 (`0009_account_security`)**: Checks existing account emails before making schema changes and aborts without changes on conflicts. A new staging database should have no account conflicts. Do not fix conflicts or retry against development or production.
 - **0010 (`0010_registration_verification`)**: Adds public customer/investor self-registration, single-use email verification tokens, and Google OAuth support.
 - **0011 (`0011_consolidate_building_promotions`)**: Consolidates duplicate Building Promotion services and legacy records into canonical Construction (`EB-DIV-03`).
 - **0012 (`0012_deactivate_shisha_and_axe_oil`)**: Deactivates Shisha Tobacco Trading and Axe Oil from active commercial listings while preserving historical records and referential integrity.
+- **0013–0022**: Platform enhancements including password reset OTPs (0013), CMS data models (0014), division code corrections (0015), service imagery (0016), investor interactive feedback (0017, 0018), investor-specific kit and dividends (0019), admin password policy enforcement (0020), director photo private storage (0021), and common sections visibility and document storage isolation (0022).
 
 Seed creates/updates reference divisions and roles only; create one staging `SUPER_ADMIN` through the interactive CLI prompt (hidden password input).
 
@@ -236,7 +241,7 @@ Encrypt DB dump streams directly; the document script (`deploy/backup-documents.
 - [ ] Create protected `.env.staging`; confirm hostname, exact HTTPS CORS origin, and unique DB.
 - [ ] Validate with `config -q`; build the target release commit; review image tags.
 - [ ] Take and verify encrypted pre-migration database and document-volume backups.
-- [ ] Run migrations through 0012, seed reference data, create staging admin, start the stack.
+- [ ] Run migrations through 0022 (including 0022_investor_content_visibility_and_storage_key), seed reference data, create staging admin, start the stack.
 - [ ] Verify HTTPS, health, CSP, authentication/authorization, portals, audit, SMTP, and documents.
 - [ ] Restore backups into isolated targets and document the result.
 - [ ] Schedule cleanup and backups; record staging release commit, migration, and image tags.

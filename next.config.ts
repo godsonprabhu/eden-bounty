@@ -10,7 +10,7 @@ const securityHeaders = [
 ];
 
 // Pages that handle credentials or single-use invitation/reset links.
-const AUTH_PAGES = ["/login", "/investors/login", "/forgot-password", "/reset-password", "/register", "/verify-email"];
+const AUTH_PAGES = ["/login", "/investors/login", "/forgot-password", "/reset-password", "/register", "/verify-email", "/auth/google/callback"];
 
 const previewDevOrigins = (() => {
   const origin = process.env.PREVIEW_ORIGIN;
@@ -46,8 +46,8 @@ const nextConfig: NextConfig = {
     return [
       // The console sign-in now lives at /login; keep old bookmarks working.
       { source: "/admin/login", destination: "/login", permanent: false },
-      // "Contact" is the Request for Quotation page. Query strings (e.g. ?division=) are carried over.
-      { source: "/contact", destination: "/rfq", permanent: true },
+      // The public Investor Relations section is withdrawn; direct to secure Investor Login.
+      { source: "/investors", destination: "/investors/login", permanent: false },
       // The Operations page was withdrawn (CR-C3). Its source files are kept but no longer reachable.
       { source: "/operations", destination: "/services", permanent: false },
       // Direct alias for robotics to dedicated drone aerial platform service

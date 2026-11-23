@@ -54,7 +54,7 @@ The following system reference codes are used internally for database primary ke
 
 * **Frontend:** Next.js 16 (App Router), React 19, TypeScript (Strict), Tailwind CSS v4, Framer Motion, Three.js
 * **Backend:** FastAPI (Python 3.12+), SQLAlchemy 2.0 (Asyncpg), Pydantic v2, Uvicorn
-* **Database & Migrations:** PostgreSQL 16 with Alembic forward migrations (active head `0012`)
+* **Database & Migrations:** PostgreSQL 16 with Alembic forward migrations (active head `0022_investor_content_visibility_and_storage_key`)
 * **Security & Reverse Proxy:** Caddy 2.10 (Reverse Proxy, Automatic TLS via Let's Encrypt, CSP, HSTS, Secure Cookies)
 * **Storage:** Private persistent Docker volume for confidential investor documents
 * **Testing:** Pytest (Backend unit, integration, and RBAC security suites), Playwright (Browser acceptance suites)
@@ -82,7 +82,7 @@ flowchart TD
 .
 ├── assets/                     # Canonical design tokens (CSS custom properties, JSON, Tailwind mapping)
 ├── backend/                    # FastAPI backend application
-│   ├── alembic/                # Alembic migration environment and active revision chain (0001–0012)
+│   ├── alembic/                # Alembic migration environment and active revision chain (0001–0022)
 │   │   ├── deferred/           # Documented deferred migrations (outside active chain)
 │   │   └── versions/           # Authoritative migration files
 │   ├── app/                    # Application source code (api, cli, core, db, models, schemas, services)

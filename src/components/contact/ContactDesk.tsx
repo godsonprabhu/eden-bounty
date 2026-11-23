@@ -32,9 +32,9 @@ export function ContactDesk({ initialDivisionId }: { initialDivisionId?: string 
       </div>
 
       <aside className="min-w-0 space-y-6 lg:col-span-5">
-        <Reveal className="eb-frame p-7">
+        <Reveal className="eb-frame p-5 sm:p-7">
           <p className="eb-eyebrow">Quick routing</p>
-          <div className="mt-5 grid gap-2">
+          <div className="mt-5 grid grid-cols-1 gap-2">
             {divisionClusters.map((c) => {
               const active = c.defaultDivisionId === divisionId;
               return (
@@ -44,7 +44,7 @@ export function ContactDesk({ initialDivisionId }: { initialDivisionId?: string 
                   onClick={() => pick(c.defaultDivisionId)}
                   aria-pressed={active}
                   className={cn(
-                    "group flex min-h-14 cursor-pointer items-center justify-between gap-4 border px-4 py-3 text-left transition-colors duration-300",
+                    "group flex min-h-14 w-full cursor-pointer items-center justify-between gap-4 border px-4 py-3 text-left transition-colors duration-300",
                     active ? "border-brand bg-brand-soft" : "border-line hover:border-line-strong hover:bg-panel-2"
                   )}
                 >
@@ -59,7 +59,7 @@ export function ContactDesk({ initialDivisionId }: { initialDivisionId?: string 
           </div>
         </Reveal>
 
-        <Reveal className="eb-frame p-7" delay={0.05}>
+        <Reveal className="eb-frame p-5 sm:p-7" delay={0.05}>
           <p className="eb-eyebrow">Enquiry summary</p>
           <dl className="mt-5 divide-y divide-line">
             {summary.map(([k, v]) => (
@@ -73,7 +73,7 @@ export function ContactDesk({ initialDivisionId }: { initialDivisionId?: string 
           </dl>
         </Reveal>
 
-        <Reveal className="eb-frame p-7" delay={0.1}>
+        <Reveal className="eb-frame p-5 sm:p-7" delay={0.1}>
           <p className="eb-eyebrow">Official contact</p>
           <p className="eb-display mt-5 text-3xl text-ink">{siteConfig.legalName}</p>
           <ul className="mt-6 space-y-4 text-sm text-ink-muted">

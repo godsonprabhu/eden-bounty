@@ -19,6 +19,33 @@ www.{$SITE_DOMAIN} {
 		-Server
 	}
 
+	# Public media: served directly from persistent read-only volume.
+	# Directory browsing is disabled; non-existent files return 404.
+	handle /uploads/* {
+		uri strip_prefix /uploads
+		root * /var/www/media
+		file_server
+
+		# Public PDFs must never be cached by compliant intermediate proxies or browsers.
+		# Case-insensitive path-regex matcher handles any extension permutation (.pdf, .PDF, .Pdf).
+		@pdf path_regexp pdf (?i)\.pdf$
+		header @pdf {
+			Cache-Control "no-store, no-cache, must-revalidate"
+			X-Content-Type-Options "nosniff"
+			Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+			-Server
+		}
+
+		# Public image assets retain standard 24-hour cache policy
+		@images not path_regexp pdf (?i)\.pdf$
+		header @images {
+			Cache-Control "public, max-age=86400, stale-while-revalidate=604800"
+			X-Content-Type-Options "nosniff"
+			Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+			-Server
+		}
+	}
+
 	# API: straight to FastAPI. The backend root (/health, /) is not published.
 	handle /api/* {
 		# JSON and file downloads only: nothing from the API may run script or be framed.
@@ -30,6 +57,14 @@ www.{$SITE_DOMAIN} {
 	# Everything else: Next.js (sends its own per-request nonce Content-Security-Policy).
 	handle {
 		reverse_proxy frontend:3000
+	}
+
+	handle_errors {
+		header {
+			-Server
+			X-Content-Type-Options "nosniff"
+			Referrer-Policy "strict-origin-when-cross-origin"
+		}
 	}
 
 	log {

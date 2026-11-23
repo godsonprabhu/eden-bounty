@@ -66,7 +66,7 @@ export default function HomePage() {
           </div>
           <Reveal className="mt-12 flex flex-wrap items-center justify-between gap-6 border-t border-line pt-8">
             <p className="font-mono text-xs uppercase tracking-[0.2em] text-ink-subtle">
-              Centralized commercial desk for all 6 commercial services
+              Centralized commercial desk for all commercial services
             </p>
             <ButtonLink href="/services">All services</ButtonLink>
           </Reveal>

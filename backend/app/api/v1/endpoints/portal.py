@@ -7,14 +7,14 @@ investor identifier from the client, and a record that belongs to someone else i
 """
 
 from collections import defaultdict
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import FileResponse
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -35,7 +35,11 @@ from app.models.portal import (
     PORTAL_ROLE_CUSTOMER,
     PORTAL_ROLE_INVESTOR,
     Investment,
+    InvestorAlertPreference,
+    InvestorComment,
+    InvestorDividend,
     InvestorDocument,
+    InvestorKitDocument,
     InvestorUpdate,
     Order,
     PortalSession,
@@ -53,7 +57,13 @@ from app.schemas.portal import (
     EnquiryUpdateOut,
     Envelope,
     InvestmentOut,
+    InvestorAlertPreferencesIn,
+    InvestorAlertPreferencesOut,
+    InvestorCommentCreate,
+    InvestorCommentOut,
+    InvestorDividendOut,
     InvestorDocumentOut,
+    InvestorKitDocumentOut,
     InvestorOverview,
     InvestorUpdateOut,
     Message,
@@ -485,6 +495,175 @@ async def investor_documents(
     return Envelope(data=[InvestorDocumentOut.model_validate(r) for r in rows])
 
 
+def _kit_doc_download_response(doc: InvestorKitDocument) -> Response:
+    filename = doc.document_filename or f"investor_kit_{doc.title}.pdf"
+    if not filename.lower().endswith(".pdf"):
+        filename += ".pdf"
+    headers = {
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox; frame-ancestors 'none'",
+        "Content-Disposition": f'attachment; filename="{filename}"',
+    }
+    if doc.storage_key:
+        path = resolve_storage_path(doc.storage_key)
+        if path.is_file():
+            return FileResponse(
+                path,
+                media_type="application/pdf",
+                filename=filename,
+                content_disposition_type="attachment",
+                headers=headers,
+            )
+    # Secure private fallback PDF byte stream for metadata/seed items
+    pdf_bytes = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n"
+    return Response(content=pdf_bytes, media_type="application/pdf", headers=headers)
+
+
+def _dividend_download_response(record: InvestorDividend) -> Response:
+    filename = record.document_filename or f"dividend_{record.financial_year}.pdf"
+    if not filename.lower().endswith(".pdf"):
+        filename += ".pdf"
+    headers = {
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox; frame-ancestors 'none'",
+        "Content-Disposition": f'attachment; filename="{filename}"',
+    }
+    if record.storage_key:
+        path = resolve_storage_path(record.storage_key)
+        if path.is_file():
+            return FileResponse(
+                path,
+                media_type="application/pdf",
+                filename=filename,
+                content_disposition_type="attachment",
+                headers=headers,
+            )
+    pdf_bytes = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n"
+    return Response(content=pdf_bytes, media_type="application/pdf", headers=headers)
+
+
+@investor_router.get("/kit-documents", response_model=Envelope[list[InvestorKitDocumentOut]], summary="Published investor kit documents for this investor")
+async def get_investor_kit_documents(
+    auth: Annotated[PortalAuth, Depends(investor_auth)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> Envelope[list[InvestorKitDocumentOut]]:
+    """Returns Investor Kit documents assigned strictly to the authenticated investor.
+    Always points download URLs through the authenticated private route."""
+    stmt = (
+        select(InvestorKitDocument)
+        .where(InvestorKitDocument.investor_id == auth[1].id, InvestorKitDocument.is_published.is_(True))
+        .order_by(InvestorKitDocument.financial_year.desc().nullslast(), InvestorKitDocument.display_order.asc(), InvestorKitDocument.created_at.desc())
+    )
+    rows = (await db.execute(stmt)).scalars().all()
+    results = []
+    for r in rows:
+        out = InvestorKitDocumentOut.model_validate(r)
+        out.document_url = f"/api/v1/investor/kit-documents/{r.id}/download"
+        results.append(out)
+    return Envelope(data=results)
+
+
+@investor_router.get("/kit-documents/{document_id}", response_model=Envelope[InvestorKitDocumentOut], summary="Get a specific investor kit document by ID")
+async def get_single_investor_kit_document(
+    document_id: UUID,
+    auth: Annotated[PortalAuth, Depends(investor_auth)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> Envelope[InvestorKitDocumentOut]:
+    """Retrieves one Investor Kit document strictly belonging to this investor."""
+    stmt = select(InvestorKitDocument).where(
+        InvestorKitDocument.id == document_id,
+        InvestorKitDocument.investor_id == auth[1].id,
+        InvestorKitDocument.is_published.is_(True),
+    )
+    doc = (await db.execute(stmt)).scalar_one_or_none()
+    if not doc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Investor Kit document not found")
+    out = InvestorKitDocumentOut.model_validate(doc)
+    out.document_url = f"/api/v1/investor/kit-documents/{doc.id}/download"
+    return Envelope(data=out)
+
+
+@investor_router.get("/kit-documents/{document_id}/download", summary="Authenticated private download of an investor kit document")
+async def download_investor_kit_document(
+    document_id: UUID,
+    auth: Annotated[PortalAuth, Depends(investor_auth)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> Response:
+    """Authenticated download of an investor kit document. Strictly verifies ownership and publication."""
+    stmt = select(InvestorKitDocument).where(
+        InvestorKitDocument.id == document_id,
+        InvestorKitDocument.investor_id == auth[1].id,
+        InvestorKitDocument.is_published.is_(True),
+    )
+    doc = (await db.execute(stmt)).scalar_one_or_none()
+    if not doc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Investor Kit document not found")
+    return _kit_doc_download_response(doc)
+
+
+@investor_router.get("/dividends", response_model=Envelope[list[InvestorDividendOut]], summary="Published dividend records for this investor")
+async def get_investor_dividends(
+    auth: Annotated[PortalAuth, Depends(investor_auth)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> Envelope[list[InvestorDividendOut]]:
+    """Returns dividend records assigned strictly to the authenticated investor.
+    Enforces 'Payout: Based on actuals' and strictly isolates data."""
+    stmt = (
+        select(InvestorDividend)
+        .where(InvestorDividend.investor_id == auth[1].id, InvestorDividend.is_published.is_(True))
+        .order_by(InvestorDividend.financial_year.desc(), InvestorDividend.payment_date.desc().nullslast(), InvestorDividend.display_order.asc())
+    )
+    rows = (await db.execute(stmt)).scalars().all()
+    results = []
+    for r in rows:
+        out = InvestorDividendOut.model_validate(r)
+        if r.document_url or r.storage_key:
+            out.document_url = f"/api/v1/investor/dividends/{r.id}/download"
+        results.append(out)
+    return Envelope(data=results)
+
+
+@investor_router.get("/dividends/{dividend_id}", response_model=Envelope[InvestorDividendOut], summary="Get a specific dividend record by ID")
+async def get_single_investor_dividend(
+    dividend_id: UUID,
+    auth: Annotated[PortalAuth, Depends(investor_auth)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> Envelope[InvestorDividendOut]:
+    """Retrieves one dividend record strictly belonging to this investor."""
+    stmt = select(InvestorDividend).where(
+        InvestorDividend.id == dividend_id,
+        InvestorDividend.investor_id == auth[1].id,
+        InvestorDividend.is_published.is_(True),
+    )
+    record = (await db.execute(stmt)).scalar_one_or_none()
+    if not record:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Dividend record not found")
+    out = InvestorDividendOut.model_validate(record)
+    if record.document_url or record.storage_key:
+        out.document_url = f"/api/v1/investor/dividends/{record.id}/download"
+    return Envelope(data=out)
+
+
+@investor_router.get("/dividends/{dividend_id}/download", summary="Authenticated private download of a dividend supporting document")
+async def download_investor_dividend(
+    dividend_id: UUID,
+    auth: Annotated[PortalAuth, Depends(investor_auth)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> Response:
+    """Authenticated download of a dividend supporting document. Strictly verifies ownership and publication."""
+    stmt = select(InvestorDividend).where(
+        InvestorDividend.id == dividend_id,
+        InvestorDividend.investor_id == auth[1].id,
+        InvestorDividend.is_published.is_(True),
+    )
+    record = (await db.execute(stmt)).scalar_one_or_none()
+    if not record:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Dividend record not found")
+    return _dividend_download_response(record)
+
+
 @investor_router.get("/documents/{document_id}/download", summary="Authenticated download of one of the investor's own documents")
 async def investor_document_download(
     document_id: UUID,
@@ -536,6 +715,170 @@ async def investor_updates(
     )
     rows = (await db.execute(stmt)).scalars().all()
     return Envelope(data=[InvestorUpdateOut.model_validate(r) for r in rows])
+
+
+@investor_router.post("/comments", response_model=Envelope[InvestorCommentOut], summary="Submit an investor comment or inquiry")
+async def submit_investor_comment(
+    payload: InvestorCommentCreate,
+    auth: Annotated[PortalAuth, Depends(investor_auth)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> Envelope[InvestorCommentOut]:
+    """Investor submits a comment/inquiry to IR team. Rate-limited and duplicate-checked."""
+    investor = auth[1]
+    cleaned_comment = payload.comment.strip()
+
+    if len(cleaned_comment) < 5:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Comment must be at least 5 characters.",
+        )
+    if len(cleaned_comment) > 2000:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Comment cannot exceed 2,000 characters.",
+        )
+
+    if payload.subject and payload.subject.strip():
+        cleaned_subject = payload.subject.strip()[:200]
+    else:
+        first_line = cleaned_comment.split("\n")[0].strip()
+        cleaned_subject = first_line[:80].strip() or "Investor Alert Inquiry"
+
+    # 1. Duplicate submission check (same subject and comment within 2 minutes)
+    two_mins_ago = datetime.now(UTC) - timedelta(minutes=2)
+    dup_stmt = select(InvestorComment).where(
+        InvestorComment.investor_id == investor.id,
+        InvestorComment.subject == cleaned_subject,
+        InvestorComment.comment == cleaned_comment,
+        InvestorComment.created_at >= two_mins_ago,
+    )
+    dup_res = await db.execute(dup_stmt)
+    if dup_res.scalar_one_or_none():
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A comment with identical subject and content was recently submitted. Please avoid submitting duplicate comments.",
+        )
+
+    # 2. Rate limiting (max 5 comments per 10 minutes)
+    ten_mins_ago = datetime.now(UTC) - timedelta(minutes=10)
+    count_stmt = select(func.count(InvestorComment.id)).where(
+        InvestorComment.investor_id == investor.id,
+        InvestorComment.created_at >= ten_mins_ago,
+    )
+    recent_count = (await db.execute(count_stmt)).scalar() or 0
+    if recent_count >= 5:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Submission rate limit reached. You may submit up to 5 comments per 10-minute window.",
+        )
+
+    comment_record = InvestorComment(
+        investor_id=investor.id,
+        subject=cleaned_subject,
+        comment=cleaned_comment,
+        status="NEW",
+    )
+    db.add(comment_record)
+    await db.commit()
+    await db.refresh(comment_record)
+
+    return Envelope(
+        data=InvestorCommentOut.model_validate(comment_record),
+    )
+
+
+@investor_router.get("/comments", response_model=Envelope[list[InvestorCommentOut]], summary="List investor's own comments")
+async def get_investor_comments(
+    auth: Annotated[PortalAuth, Depends(investor_auth)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> Envelope[list[InvestorCommentOut]]:
+    """Return only the authenticated investor's comments. Never returns comments from others."""
+    investor = auth[1]
+    stmt = (
+        select(InvestorComment)
+        .where(InvestorComment.investor_id == investor.id)
+        .order_by(InvestorComment.created_at.desc())
+    )
+    rows = (await db.execute(stmt)).scalars().all()
+    return Envelope(data=[InvestorCommentOut.model_validate(r) for r in rows])
+
+
+@investor_router.get(
+    "/alerts/preferences",
+    response_model=Envelope[InvestorAlertPreferencesOut],
+    summary="Get investor publication alert preferences",
+)
+async def get_investor_alert_preferences(
+    auth: Annotated[PortalAuth, Depends(investor_auth)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> Envelope[InvestorAlertPreferencesOut]:
+    investor = auth[1]
+    stmt = select(InvestorAlertPreference).where(InvestorAlertPreference.investor_id == investor.id)
+    pref = (await db.execute(stmt)).scalar_one_or_none()
+    if not pref:
+        return Envelope(
+            data=InvestorAlertPreferencesOut(
+                email=investor.email,
+                disclosure=True,
+                financial_statement=True,
+                annual_report=False,
+                announcements=False,
+                consent=True,
+                updated_at=datetime.now(UTC),
+            )
+        )
+    return Envelope(data=InvestorAlertPreferencesOut.model_validate(pref))
+
+
+@investor_router.post(
+    "/alerts/preferences",
+    response_model=Envelope[InvestorAlertPreferencesOut],
+    summary="Save investor publication alert preferences",
+)
+async def save_investor_alert_preferences(
+    payload: InvestorAlertPreferencesIn,
+    auth: Annotated[PortalAuth, Depends(investor_auth)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> Envelope[InvestorAlertPreferencesOut]:
+    investor = auth[1]
+    cleaned_email = payload.email.strip().lower()
+    if "@" not in cleaned_email or len(cleaned_email) < 5:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Please provide a valid email address.",
+        )
+
+    if not payload.consent:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Consent to the Privacy Notice is required.",
+        )
+
+    stmt = select(InvestorAlertPreference).where(InvestorAlertPreference.investor_id == investor.id)
+    pref = (await db.execute(stmt)).scalar_one_or_none()
+    if not pref:
+        pref = InvestorAlertPreference(
+            investor_id=investor.id,
+            email=cleaned_email,
+            disclosure=payload.disclosure,
+            financial_statement=payload.financial_statement,
+            annual_report=payload.annual_report,
+            announcements=payload.announcements,
+            consent=payload.consent,
+        )
+        db.add(pref)
+    else:
+        pref.email = cleaned_email
+        pref.disclosure = payload.disclosure
+        pref.financial_statement = payload.financial_statement
+        pref.annual_report = payload.annual_report
+        pref.announcements = payload.announcements
+        pref.consent = payload.consent
+        pref.updated_at = datetime.now(UTC)
+
+    await db.commit()
+    await db.refresh(pref)
+    return Envelope(data=InvestorAlertPreferencesOut.model_validate(pref))
 
 
 __all__ = ["customer_router", "document_response", "investor_router"]

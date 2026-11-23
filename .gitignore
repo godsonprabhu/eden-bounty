@@ -73,6 +73,10 @@ reports/
 private_storage/
 backend/private_storage/
 
+# public uploaded media (managed via persistent docker volume; never commit test uploads)
+/public/uploads/
+
+
 
 /cloudflared-linux-amd64.deb
 /scratch_product_details.txt

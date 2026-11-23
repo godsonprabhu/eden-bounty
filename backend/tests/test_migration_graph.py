@@ -22,7 +22,18 @@ PORTAL_REVISION = "0008_portal_accounts_orders_investments"
 SECURITY_REVISION = "0009_account_security"
 REGISTRATION_REVISION = "0010_registration_verification"
 CONSOLIDATION_REVISION = "0011_consolidate_building_promotions"
-HEAD_REVISION = "0012_deactivate_shisha_and_axe_oil"
+DEACTIVATE_REVISION = "0012_deactivate_shisha_and_axe_oil"
+OTP_REVISION = "0013_password_reset_otp"
+CMS_REVISION = "0014_cms_investor_services_company"
+DIVISION_CODES_REVISION = "0015_correct_division_codes_and_director_cleanup"
+SERVICE_IMAGES_REVISION = "0016_correct_service_images"
+COMMENTS_REVISION = "0017_investor_comments"
+ALERTS_REVISION = "0018_investor_alert_preferences"
+KIT_DIVIDENDS_REVISION = "0019_investor_specific_kit_and_dividends"
+ADMIN_PASSWORD_REVISION = "0020_admin_must_change_password"
+DIRECTOR_PHOTO_REVISION = "0021_director_photo_storage_key"
+INVESTOR_VISIBILITY_REVISION = "0022_investor_content_visibility_and_storage_key"
+HEAD_REVISION = INVESTOR_VISIBILITY_REVISION
 AUTHORITATIVE_PATH = [
     "0001_initial_schema",
     BASELINE_REVISION,
@@ -32,7 +43,17 @@ AUTHORITATIVE_PATH = [
     SECURITY_REVISION,
     REGISTRATION_REVISION,
     CONSOLIDATION_REVISION,
-    HEAD_REVISION,
+    DEACTIVATE_REVISION,
+    OTP_REVISION,
+    CMS_REVISION,
+    DIVISION_CODES_REVISION,
+    SERVICE_IMAGES_REVISION,
+    COMMENTS_REVISION,
+    ALERTS_REVISION,
+    KIT_DIVIDENDS_REVISION,
+    ADMIN_PASSWORD_REVISION,
+    DIRECTOR_PHOTO_REVISION,
+    INVESTOR_VISIBILITY_REVISION,
 ]
 DEFERRED = {
     "0003_v43_0_0": "0003_v43_0_0_notification_claiming_and_payload.py",

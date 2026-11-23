@@ -23,8 +23,11 @@ export interface NavMenuItem {
   columns?: NavColumn[];
 }
 
-/** Canonical route of the Request for Quotation page. "Contact" always leads here. */
+/** Canonical route of the Request for Quotation page. */
 export const RFQ_HREF = "/rfq";
+
+/** Canonical route of the dedicated Contact page. */
+export const CONTACT_HREF = "/contact";
 
 /** Splits the active services (single source of truth: data/divisions.ts) into menu columns. */
 function divisionColumns(perColumn = 4): NavColumn[] {
@@ -83,21 +86,37 @@ export const SITE_MENU: NavMenuItem[] = [
   },
   {
     title: "Investors",
-    href: "/investors",
+    href: "/investors/login",
     index: "03",
-    intro: "Confirmed corporate information for investors, partners and other stakeholders.",
+    intro: "Confirmed corporate disclosures and secure reporting dashboard for verified stakeholders.",
     columns: [
       {
         heading: "Investor relations",
         links: [
-          { title: "Investor Overview", href: "/investors", description: "Corporate identity and key facts" },
-          { title: "Investment Information", href: "/investors#investment-information", description: "What is, and is not, published" },
-          { title: "Commercial Services", href: "/investors#services", description: "Where the company trades" },
+          { title: "Investor Overview", href: "/investors/login", description: "Corporate identity and key facts (Sign in required)" },
+          { title: "Portal Showcase (10 Modules)", href: "/investors/login", description: "Secured reporting modules overview" },
+          { title: "Investor Login", href: "/investors/login", description: "Secure access to your investor dashboard" },
         ],
       },
       {
-        heading: "Existing investors",
-        links: [{ title: "Investor Login", href: "/investors/login", description: "Secure access to your investor dashboard" }],
+        heading: "Financial disclosures",
+        links: [
+          { title: "Financial Highlights", href: "/investors/login", description: "Consolidated metrics & valuation" },
+          { title: "Financial Statements", href: "/investors/login", description: "Quarterly & annual audited accounts" },
+          { title: "Annual Reports", href: "/investors/login", description: "Form 56-1 One Report archive" },
+          { title: "Investor Kit", href: "/investors/login", description: "Consolidated annual bundles" },
+          { title: "Announcements", href: "/investors/login", description: "Disclosures & shipping news" },
+        ],
+      },
+      {
+        heading: "Governance & distributions",
+        links: [
+          { title: "Presentations", href: "/investors/login", description: "Quarterly earnings & video decks" },
+          { title: "Shareholder Meetings", href: "/investors/login", description: "AGM notices, voting & minutes" },
+          { title: "Dividend Information", href: "/investors/login", description: "Payout policy & 2003–2026 history" },
+          { title: "IR Calendar", href: "/investors/login", description: "Earnings calls & analyst briefings" },
+          { title: "Investor Alerts", href: "/investors/login", description: "Email notifications & filings" },
+        ],
       },
     ],
   },
@@ -106,12 +125,12 @@ export const SITE_MENU: NavMenuItem[] = [
 /** Action buttons shown beside the menu. */
 export const SITE_ACTIONS: Array<{ title: string; href: string; variant: Exclude<NavVariant, "link"> }> = [
   { title: "Login", href: "/login", variant: "outline" },
-  { title: "Contact", href: RFQ_HREF, variant: "primary" },
+  { title: "Contact", href: CONTACT_HREF, variant: "primary" },
 ];
 
-/** Flat list used by the footer. */
+/** Flat list used by the footer. Preserves Investor reference linking to the Investor Login page. */
 export const SITE_NAV: Array<{ title: string; href: string; index: string; variant: NavVariant }> = [
   ...SITE_MENU.map((m) => ({ title: m.title, href: m.href, index: m.index, variant: "link" as const })),
   { title: "Login", href: "/login", index: "04", variant: "outline" },
-  { title: "Contact", href: RFQ_HREF, index: "05", variant: "primary" },
+  { title: "Contact", href: CONTACT_HREF, index: "05", variant: "primary" },
 ];

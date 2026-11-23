@@ -35,6 +35,8 @@ async def provision_super_admin(
     last_name: str,
     password: str,
     job_title: str | None = None,
+    *,
+    allow_update: bool = False,
 ) -> dict[str, Any]:
     """Provisions a single SUPER_ADMIN administrator in PostgreSQL.
 
@@ -54,17 +56,6 @@ async def provision_super_admin(
     if not is_valid:
         raise ValueError(f"Password policy violation: {reason}")
 
-    # Check for duplicate email
-    stmt = select(AdminUser).where(AdminUser.email == normalized_email)
-    existing = (await session.execute(stmt)).scalar_one_or_none()
-    if existing:
-        raise ValueError(f"An administrator with email '{normalized_email}' already exists.")
-
-    # One email address maps to exactly one account across administrators, customers and investors.
-    portal_stmt = select(PortalUser.id).where(PortalUser.email == normalized_email)
-    if (await session.execute(portal_stmt)).first():
-        raise ValueError(f"A customer or investor account with email '{normalized_email}' already exists.")
-
     # Ensure SUPER_ADMIN role exists in master data
     role_stmt = select(AdminRole).where(AdminRole.id == "SUPER_ADMIN")
     super_role = (await session.execute(role_stmt)).scalar_one_or_none()
@@ -76,6 +67,54 @@ async def provision_super_admin(
 
     # Hash password with Argon2id
     hashed_pw = hash_password(password)
+
+    # Check for existing administrator with this email
+    stmt = select(AdminUser).where(AdminUser.email == normalized_email)
+    existing = (await session.execute(stmt)).scalar_one_or_none()
+    if existing:
+        if not allow_update:
+            raise ValueError(f"An administrator with email '{normalized_email}' already exists.")
+        # Update existing administrator record
+        existing.password_hash = hashed_pw
+        existing.first_name = first_name.strip()
+        existing.last_name = last_name.strip()
+        if job_title:
+            existing.job_title = job_title.strip()
+        existing.is_active = True
+        existing.failed_login_attempts = 0
+        existing.locked_until = None
+
+        role_assign_stmt = select(AdminUserRole).where(
+            AdminUserRole.admin_user_id == existing.id,
+            AdminUserRole.role_id == "SUPER_ADMIN",
+        )
+        role_assignment = (await session.execute(role_assign_stmt)).scalar_one_or_none()
+        if not role_assignment:
+            session.add(
+                AdminUserRole(
+                    admin_user_id=existing.id,
+                    role_id="SUPER_ADMIN",
+                    assigned_by=existing.id,
+                )
+            )
+        await session.commit()
+        return {
+            "id": str(existing.id),
+            "email": existing.email,
+            "first_name": existing.first_name,
+            "last_name": existing.last_name,
+            "role": "SUPER_ADMIN",
+        }
+
+    # One email address maps to exactly one account across administrators, customers and investors.
+    portal_stmt = select(PortalUser).where(PortalUser.email == normalized_email)
+    portal_user = (await session.execute(portal_stmt)).scalar_one_or_none()
+    if portal_user:
+        if not allow_update:
+            raise ValueError(f"A customer or investor account with email '{normalized_email}' already exists.")
+        # Account conversion: remove the unverified portal record so cross-table registry constraint is cleared
+        await session.delete(portal_user)
+        await session.flush()
 
     # Insert user
     new_user = AdminUser(
@@ -117,6 +156,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--last-name", help="Administrator last name")
     parser.add_argument("--job-title", help="Job title / commercial designation")
     parser.add_argument("--password", help="Password (optional, prompts securely if omitted)")
+    parser.add_argument("--update", action="store_true", help="Allow updating existing administrator or converting account")
     return parser.parse_args()
 
 
@@ -154,6 +194,7 @@ async def main_async() -> int:
                 last_name=last_name,
                 password=password,
                 job_title=job_title,
+                allow_update=args.update,
             )
             print("-" * 65)
             print("[SUCCESS] Super Administrator provisioned successfully.")

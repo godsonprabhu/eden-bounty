@@ -48,3 +48,25 @@ async def send_email(to: str, subject: str, body: str) -> bool:
     except (OSError, smtplib.SMTPException) as exc:
         logger.error("Transactional email could not be sent (%s)", type(exc).__name__)
         return False
+
+
+async def send_password_reset_otp_email(to: str, full_name: str, otp: str) -> bool:
+    """Dispatches a professional branded password-reset OTP email via SMTP."""
+    subject = "EDEN BOUNTY — Password Recovery Verification Code"
+    body = (
+        f"Dear {full_name or 'Valued Client'},\n\n"
+        "A password recovery request has been initiated for your EDEN BOUNTY portal account.\n\n"
+        f"Your single-use 6-digit verification code is:\n\n"
+        f"    {otp}\n\n"
+        "Security Notice:\n"
+        "- This code will expire in 5 minutes.\n"
+        "- It can only be used once.\n"
+        "- If you did not request this password reset, please ignore this message. Your account remains secure.\n"
+        "- Never share this code with anyone. EDEN BOUNTY staff will never ask for your verification code.\n\n"
+        "Best regards,\n"
+        "Security & Operations Desk\n"
+        "EDEN BOUNTY Sdn. Bhd.\n"
+        "Kuala Lumpur, Malaysia\n"
+    )
+    return await send_email(to, subject, body)
+

@@ -46,6 +46,8 @@ volumes:
   pg_data:
   # Confidential investor documents (PDFs). Back this volume up together with the database.
   investor_documents:
+  # Public media assets (logos, division images). Served directly by Caddy.
+  public_media:
 
 services:
   caddy:
@@ -63,6 +65,7 @@ services:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+      - public_media:/var/www/media:ro
     networks: [edge]
     healthcheck:
       # Caddy's admin API listens on localhost:2019 inside the container only.
@@ -121,14 +124,16 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       OPERATIONS_NOTIFY_EMAIL: ${OPERATIONS_NOTIFY_EMAIL:-info@edenbounty.org}
+      MEDIA_UPLOAD_DIR: /var/lib/edenbounty/media
       PRIVATE_STORAGE_DIR: /var/lib/edenbounty/private
       # Investor document malware scanning: off | clamav (start the `scan` profile first).
       DOCUMENT_SCAN_MODE: ${DOCUMENT_SCAN_MODE:-off}
       CLAMAV_HOST: ${CLAMAV_HOST:-clamav}
       CLAMAV_PORT: ${CLAMAV_PORT:-3310}
     volumes:
-      # The root filesystem is read-only; this is the only writable, persistent path.
+      # The root filesystem is read-only; these are the persistent paths.
       - investor_documents:/var/lib/edenbounty/private
+      - public_media:/var/lib/edenbounty/media
     networks: [edge]
 
   # ---- One-off operational tasks (never started by `up`) ---------------------

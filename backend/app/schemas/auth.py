@@ -30,6 +30,7 @@ class AdminUserPublic(BaseModel):
     last_name: str = Field(..., description="Last name")
     job_title: str | None = Field(default=None, description="Job title or commercial designation")
     roles: list[str] = Field(default_factory=list, description="Assigned administrative roles")
+    must_change_password: bool = Field(default=False, description="Flag indicating whether password change is required")
 
 
 class AdminUserMeResponse(AdminUserPublic):
@@ -135,4 +136,4 @@ class GoogleCallbackRequest(BaseModel):
 
     code: str = Field(..., min_length=1, description="OAuth authorization code")
     state: str = Field(..., min_length=1, description="Signed OAuth state token")
-    role: Literal["CUSTOMER", "INVESTOR"] = Field(..., description="Target portal role")
+    role: Literal["CUSTOMER", "INVESTOR"] | None = Field(default=None, description="Target portal role")

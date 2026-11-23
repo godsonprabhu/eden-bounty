@@ -24,7 +24,7 @@ export default async function RfqPage({
       <PageHero
         eyebrow="Contact · Enquiry desk"
         title="Commercial enquiries & RFQ."
-        intro="Select a commercial trading division and submit an RFQ online, or prepare an email draft to review and send yourself."
+        intro="Select a commercial business division and submit an RFQ online, or prepare an email draft to review and send yourself."
       />
       <section id="inquiry" className="eb-section scroll-mt-24" aria-labelledby="rfq-heading">
         <Shell>

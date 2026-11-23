@@ -84,7 +84,7 @@ class EnquiryCreateRequest(BaseModel):
         validation_alias=AliasChoices("division_id", "divisionId"),
         min_length=2,
         max_length=50,
-        description="Target commercial division identifier",
+        description="Commercial business division identifier",
     )
     full_name: str = Field(
         ...,
@@ -268,3 +268,71 @@ class EnquiryResponseEnvelope(BaseModel):
 
     success: bool = True
     data: EnquiryResponseData
+
+
+class ContactEnquiryRequest(BaseModel):
+    """General corporate contact enquiry request model."""
+
+    model_config = ConfigDict(
+        populate_by_name=True,
+        extra="forbid",
+        str_strip_whitespace=True,
+    )
+
+    first_name: str = Field(
+        ...,
+        validation_alias=AliasChoices("first_name", "firstName"),
+        min_length=1,
+        max_length=100,
+        description="Submitter first name",
+    )
+    last_name: str = Field(
+        ...,
+        validation_alias=AliasChoices("last_name", "lastName"),
+        min_length=1,
+        max_length=100,
+        description="Submitter last name",
+    )
+    email: EmailStr = Field(
+        ...,
+        max_length=255,
+        description="Corporate contact email address",
+    )
+    company_name: str = Field(
+        ...,
+        validation_alias=AliasChoices("company_name", "companyName"),
+        min_length=1,
+        max_length=200,
+        description="Registered corporate entity name",
+    )
+    country: str = Field(
+        ...,
+        min_length=2,
+        max_length=100,
+        description="Company domicile or country",
+    )
+    comments: str = Field(
+        ...,
+        validation_alias=AliasChoices("comments", "message"),
+        min_length=5,
+        max_length=5000,
+        description="General contact comments or inquiry message",
+    )
+    website_url_hp: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("website_url_hp", "websiteUrlHp", "website"),
+        max_length=255,
+        description="Honeypot field for anti-bot filtering",
+    )
+
+
+class ContactEnquiryData(BaseModel):
+    reference_number: str
+    status: str
+    message: str
+    recipient: str
+
+
+class ContactEnquiryEnvelope(BaseModel):
+    success: bool = True
+    data: ContactEnquiryData

@@ -124,7 +124,8 @@ async def record_failed_sign_in(
     The attempted address is recorded only when it belongs to an account. No password, hash or
     token is ever recorded.
     """
-    await login_failure_throttle.record_failure(request, email)
+    if reason != "email_unverified":
+        await login_failure_throttle.record_failure(request, email)
     record_security_event(
         db,
         "SIGN_IN_FAILED",

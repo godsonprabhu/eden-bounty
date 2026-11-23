@@ -36,6 +36,12 @@ import {
   LoginResponse,
   LogoutResponse,
   MutationRequestOptions,
+  AdminChangePasswordPayload,
+  AdminUserCreatePayload,
+  AdminUserUpdatePayload,
+  AdminUserCreatedResponse,
+  AdminUserCreatedEnvelope,
+  AdminUserDetailEnvelope,
 } from "@/types/admin";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "";
@@ -534,3 +540,105 @@ export async function apiAddEnquiryNote(
   const envelope = await handleResponse<EnquiryNoteResponseEnvelope>(res);
   return envelope.data;
 }
+
+/**
+ * Changes authenticated administrator password.
+ * Endpoint: POST /api/v1/admin/change-password
+ */
+export async function apiChangeAdminPassword(
+  payload: AdminChangePasswordPayload,
+  csrfToken: string | null
+): Promise<{ success: boolean; message: string }> {
+  if (!csrfToken) {
+    throw new AdminApiError(403, "CSRF security token is missing or expired. Please refresh the page.");
+  }
+
+  const url = `${API_BASE_URL}/api/v1/admin/change-password`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      "X-CSRF-Token": csrfToken,
+    },
+    credentials: "include",
+    body: JSON.stringify(payload),
+  });
+
+  return await handleResponse<{ success: boolean; message: string }>(res);
+}
+
+/**
+ * Fetches administrators directory with inactive account support for management.
+ * Endpoint: GET /api/v1/admin/administrators?include_inactive={boolean}
+ */
+export async function apiListAllAdministrators(includeInactive: boolean = false): Promise<AdminAssigneeSummary[]> {
+  const url = `${API_BASE_URL}/api/v1/admin/administrators?include_inactive=${includeInactive}`;
+  const res = await fetch(url, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+    },
+    credentials: "include",
+  });
+  const data = await handleResponse<AdminAssigneesEnvelope>(res);
+  return data.data;
+}
+
+/**
+ * Creates a new administrator account (SUPER_ADMIN only).
+ * Endpoint: POST /api/v1/admin/administrators
+ */
+export async function apiCreateAdministrator(
+  payload: AdminUserCreatePayload,
+  csrfToken: string | null
+): Promise<AdminUserCreatedResponse> {
+  if (!csrfToken) {
+    throw new AdminApiError(403, "CSRF security token is missing or expired. Please refresh the page.");
+  }
+
+  const url = `${API_BASE_URL}/api/v1/admin/administrators`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      "X-CSRF-Token": csrfToken,
+    },
+    credentials: "include",
+    body: JSON.stringify(payload),
+  });
+
+  const envelope = await handleResponse<AdminUserCreatedEnvelope>(res);
+  return envelope.data;
+}
+
+/**
+ * Updates administrator account details or activation status (SUPER_ADMIN only).
+ * Endpoint: PATCH /api/v1/admin/administrators/{id}
+ */
+export async function apiUpdateAdministrator(
+  id: string,
+  payload: AdminUserUpdatePayload,
+  csrfToken: string | null
+): Promise<AdminAssigneeSummary> {
+  if (!csrfToken) {
+    throw new AdminApiError(403, "CSRF security token is missing or expired. Please refresh the page.");
+  }
+
+  const url = `${API_BASE_URL}/api/v1/admin/administrators/${encodeURIComponent(id)}`;
+  const res = await fetch(url, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      "X-CSRF-Token": csrfToken,
+    },
+    credentials: "include",
+    body: JSON.stringify(payload),
+  });
+
+  const envelope = await handleResponse<AdminUserDetailEnvelope>(res);
+  return envelope.data;
+}
+

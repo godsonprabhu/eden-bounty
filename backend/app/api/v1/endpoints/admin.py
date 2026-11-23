@@ -12,18 +12,22 @@ Adheres strictly to C13.4-implementation-plan.md v3.1.0:
 """
 
 import math
+import secrets
+import string
 from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
 from app.api.deps import (
+    get_current_session_and_user,
     get_current_user,
     get_db,
     require_admin_user,
     require_super_admin,
     verify_csrf_token,
 )
-from app.models.admin import AdminUser
+from app.core.security import hash_password, validate_password_policy, verify_password
+from app.models.admin import AdminRole, AdminSession, AdminUser, AdminUserRole
 from app.models.audit import AuditLog
 from app.models.division import Division
 from app.models.enquiry import (
@@ -39,8 +43,16 @@ from app.schemas.admin import (
     AdminAssignedUserSummary,
     AdminAssigneesEnvelope,
     AdminAssigneeSummary,
+    AdminChangePasswordIn,
     AdminOverviewEnvelope,
     AdminOverviewMetrics,
+    AdminPasswordChangeEnvelope,
+    AdminUserCreatedEnvelope,
+    AdminUserCreatedResponse,
+    AdminUserCreateIn,
+    AdminUserDetailEnvelope,
+    AdminUserDetailOut,
+    AdminUserUpdateIn,
     AuditLogListEnvelope,
     AuditLogListItem,
     AuditLogListResponseData,
@@ -63,10 +75,10 @@ from app.schemas.admin import (
     EnquiryStatusUpdateRequest,
     PaginationMetadata,
 )
-from app.services.audit import record_audit_log
+from app.services.audit import record_audit_log, record_security_event
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi import status as http_status
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -994,27 +1006,108 @@ async def add_enquiry_note(
 
 
 # ==============================================================================
-# Endpoint 7: Active Administrators Directory (Data-Minimized)
+# Endpoint 7: Administrator Account & Directory Management
 # ==============================================================================
+
+
+@router.post(
+    "/change-password",
+    response_model=AdminPasswordChangeEnvelope,
+    status_code=status.HTTP_200_OK,
+    summary="Change password for authenticated administrator",
+    dependencies=[Depends(verify_csrf_token)],
+)
+async def change_admin_password(
+    payload: AdminChangePasswordIn,
+    request: Request,
+    auth: Annotated[tuple[AdminSession, AdminUser], Depends(get_current_session_and_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> AdminPasswordChangeEnvelope:
+    """Verifies current password, checks password policy, updates Argon2id hash, and revokes other sessions."""
+    session, user = auth
+
+    # 1. Verify current password
+    if not verify_password(payload.current_password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Current password is incorrect.",
+        )
+
+    # 2. Confirm matching
+    if payload.new_password != payload.confirm_password:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="New password and confirmation do not match.",
+        )
+
+    # 3. Reject password reuse
+    if payload.new_password == payload.current_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New password must be different from current password.",
+        )
+
+    # 4. Enforce strict password policy
+    valid, policy_err = validate_password_policy(payload.new_password)
+    if not valid:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=policy_err or "Password does not meet complexity requirements.",
+        )
+
+    # 5. Hash new password and clear must_change_password
+    user.password_hash = hash_password(payload.new_password)
+    user.must_change_password = False
+    user.updated_at = datetime.now(UTC)
+
+    # 6. Revoke other active administrative sessions
+    await db.execute(
+        delete(AdminSession).where(
+            AdminSession.admin_user_id == user.id,
+            AdminSession.id != session.id,
+        )
+    )
+
+    # 7. Security audit event
+    record_security_event(
+        session=db,
+        action="ADMIN_PASSWORD_CHANGED",
+        entity_table="admin_users",
+        entity_id=user.id,
+        actor_admin=user,
+        old_state={"must_change_password": True},
+        new_state={"must_change_password": False, "other_sessions_revoked": True},
+        request=request,
+    )
+    await db.commit()
+
+    return AdminPasswordChangeEnvelope(
+        success=True,
+        message="Password updated successfully. Other active administrative sessions have been terminated.",
+    )
 
 
 @router.get(
     "/administrators",
     response_model=AdminAssigneesEnvelope,
     status_code=status.HTTP_200_OK,
-    summary="Retrieve active central administrators for assignment directory",
+    summary="Retrieve administrators directory",
     dependencies=[Depends(require_admin_user)],
 )
 async def list_administrators(
     db: Annotated[AsyncSession, Depends(get_db)],
+    include_inactive: bool = Query(default=False, description="Include deactivated accounts for management"),
 ) -> AdminAssigneesEnvelope:
-    """Returns active central administrators. Excludes credentials, sessions, and tokens."""
+    """Returns central administrators directory with role and status indicators."""
     stmt = (
         select(AdminUser)
         .options(selectinload(AdminUser.roles))
-        .where(AdminUser.is_active == True, AdminUser.deleted_at.is_(None))
-        .order_by(AdminUser.first_name.asc(), AdminUser.last_name.asc())
+        .where(AdminUser.deleted_at.is_(None))
     )
+    if not include_inactive:
+        stmt = stmt.where(AdminUser.is_active == True)
+    stmt = stmt.order_by(AdminUser.first_name.asc(), AdminUser.last_name.asc())
+
     result = await db.execute(stmt)
     admins = result.scalars().all()
 
@@ -1026,11 +1119,260 @@ async def list_administrators(
             email=admin.email,
             job_title=admin.job_title,
             roles=[r.id for r in admin.roles],
+            is_active=admin.is_active,
+            must_change_password=getattr(admin, "must_change_password", False),
+            last_login_at=admin.last_login_at,
+            created_at=admin.created_at,
         )
         for admin in admins
     ]
 
     return AdminAssigneesEnvelope(success=True, data=assignees)
+
+
+@router.post(
+    "/administrators",
+    response_model=AdminUserCreatedEnvelope,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a new administrator account (SUPER_ADMIN strictly)",
+    dependencies=[Depends(require_super_admin), Depends(verify_csrf_token)],
+)
+async def create_administrator(
+    payload: AdminUserCreateIn,
+    request: Request,
+    current_admin: Annotated[AdminUser, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> AdminUserCreatedEnvelope:
+    """Provisions a new administrator with role assignment, temporary password, and audit log."""
+    clean_email = payload.email.lower().strip()
+
+    # 1. Check uniqueness in admin_users
+    existing = (await db.execute(select(AdminUser).where(AdminUser.email == clean_email))).scalar_one_or_none()
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An administrator with this email address already exists.",
+        )
+
+    # 2. Validate role
+    role_key = payload.role.strip()
+    if role_key not in ("SUPER_ADMIN", "OPERATIONS_ADMIN"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Role must be either SUPER_ADMIN or OPERATIONS_ADMIN.",
+        )
+
+    # 3. Determine or generate temporary password
+    if payload.temporary_password and payload.temporary_password.strip():
+        raw_pwd = payload.temporary_password.strip()
+        valid, policy_err = validate_password_policy(raw_pwd)
+        if not valid:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=policy_err or "Provided temporary password does not meet password policy.",
+            )
+    else:
+        # Generate 16-character secure random password
+        alphabet = string.ascii_letters + string.digits + "@#$%=+!"
+        while True:
+            raw_pwd = "".join(secrets.choice(alphabet) for _ in range(16))
+            valid, _ = validate_password_policy(raw_pwd)
+            if (
+                valid
+                and any(c.isupper() for c in raw_pwd)
+                and any(c.islower() for c in raw_pwd)
+                and any(c.isdigit() for c in raw_pwd)
+            ):
+                break
+
+    # 4. Create user with must_change_password = True
+    new_user = AdminUser(
+        email=clean_email,
+        password_hash=hash_password(raw_pwd),
+        first_name=payload.first_name.strip(),
+        last_name=payload.last_name.strip(),
+        job_title=payload.job_title.strip() if payload.job_title else None,
+        is_active=payload.is_active,
+        must_change_password=True,
+    )
+    db.add(new_user)
+    await db.flush()
+
+    # 5. Assign role
+    role_assoc = AdminUserRole(
+        admin_user_id=new_user.id,
+        role_id=role_key,
+        assigned_by=current_admin.id,
+    )
+    db.add(role_assoc)
+    await db.flush()
+
+    # 6. Audit log
+    record_security_event(
+        session=db,
+        action="ADMIN_ACCOUNT_CREATED",
+        entity_table="admin_users",
+        entity_id=new_user.id,
+        actor_admin=current_admin,
+        new_state={
+            "email": clean_email,
+            "first_name": new_user.first_name,
+            "last_name": new_user.last_name,
+            "job_title": new_user.job_title,
+            "role": role_key,
+            "is_active": new_user.is_active,
+            "must_change_password": True,
+        },
+        request=request,
+    )
+    await db.commit()
+
+    detail_out = AdminUserDetailOut(
+        id=new_user.id,
+        email=new_user.email,
+        first_name=new_user.first_name,
+        last_name=new_user.last_name,
+        job_title=new_user.job_title,
+        is_active=new_user.is_active,
+        must_change_password=new_user.must_change_password,
+        roles=[role_key],
+        last_login_at=None,
+        created_at=new_user.created_at,
+    )
+
+    return AdminUserCreatedEnvelope(
+        success=True,
+        data=AdminUserCreatedResponse(
+            admin=detail_out,
+            temporary_password=raw_pwd,
+        ),
+    )
+
+
+@router.patch(
+    "/administrators/{admin_id}",
+    response_model=AdminUserDetailEnvelope,
+    status_code=status.HTTP_200_OK,
+    summary="Update administrator account or activation status (SUPER_ADMIN strictly)",
+    dependencies=[Depends(require_super_admin), Depends(verify_csrf_token)],
+)
+async def update_administrator(
+    admin_id: UUID,
+    payload: AdminUserUpdateIn,
+    request: Request,
+    current_admin: Annotated[AdminUser, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> AdminUserDetailEnvelope:
+    """Updates administrator details, role, or active status with last-super-admin safeguard."""
+    stmt = (
+        select(AdminUser)
+        .options(selectinload(AdminUser.roles))
+        .where(AdminUser.id == admin_id, AdminUser.deleted_at.is_(None))
+    )
+    admin = (await db.execute(stmt)).scalar_one_or_none()
+    if not admin:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Administrator account not found.",
+        )
+
+    current_roles = [r.id for r in admin.roles]
+    is_target_super_admin = "SUPER_ADMIN" in current_roles
+
+    # Check: Prevent removing the last active Super Administrator
+    deactivating = payload.is_active is False and admin.is_active is True
+    demoting_super_admin = (
+        payload.role is not None
+        and payload.role != "SUPER_ADMIN"
+        and is_target_super_admin
+    )
+
+    if (deactivating or demoting_super_admin) and is_target_super_admin:
+        other_super_admins_count = (await db.execute(
+            select(func.count(AdminUser.id))
+            .join(AdminUserRole, AdminUser.id == AdminUserRole.admin_user_id)
+            .where(
+                AdminUser.id != admin.id,
+                AdminUser.is_active == True,
+                AdminUser.deleted_at.is_(None),
+                AdminUserRole.role_id == "SUPER_ADMIN",
+            )
+        )).scalar() or 0
+
+        if other_super_admins_count == 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot deactivate or demote the last remaining active Super Administrator.",
+            )
+
+    old_state = {
+        "first_name": admin.first_name,
+        "last_name": admin.last_name,
+        "job_title": admin.job_title,
+        "is_active": admin.is_active,
+        "roles": current_roles,
+    }
+
+    if payload.first_name is not None and payload.first_name.strip():
+        admin.first_name = payload.first_name.strip()
+    if payload.last_name is not None and payload.last_name.strip():
+        admin.last_name = payload.last_name.strip()
+    if payload.job_title is not None:
+        admin.job_title = payload.job_title.strip() if payload.job_title else None
+    if payload.is_active is not None:
+        admin.is_active = payload.is_active
+        if payload.is_active is False:
+            # Terminate active sessions immediately on deactivation
+            await db.execute(delete(AdminSession).where(AdminSession.admin_user_id == admin.id))
+
+    if payload.role is not None and payload.role.strip() in ("SUPER_ADMIN", "OPERATIONS_ADMIN"):
+        target_role = payload.role.strip()
+        await db.execute(delete(AdminUserRole).where(AdminUserRole.admin_user_id == admin.id))
+        new_assoc = AdminUserRole(
+            admin_user_id=admin.id,
+            role_id=target_role,
+            assigned_by=current_admin.id,
+        )
+        db.add(new_assoc)
+        current_roles = [target_role]
+
+    admin.updated_at = datetime.now(UTC)
+
+    new_state = {
+        "first_name": admin.first_name,
+        "last_name": admin.last_name,
+        "job_title": admin.job_title,
+        "is_active": admin.is_active,
+        "roles": current_roles,
+    }
+
+    record_security_event(
+        session=db,
+        action="ADMIN_ACCOUNT_UPDATED",
+        entity_table="admin_users",
+        entity_id=admin.id,
+        actor_admin=current_admin,
+        old_state=old_state,
+        new_state=new_state,
+        request=request,
+    )
+    await db.commit()
+
+    detail_out = AdminUserDetailOut(
+        id=admin.id,
+        email=admin.email,
+        first_name=admin.first_name,
+        last_name=admin.last_name,
+        job_title=admin.job_title,
+        is_active=admin.is_active,
+        must_change_password=getattr(admin, "must_change_password", False),
+        roles=current_roles,
+        last_login_at=admin.last_login_at,
+        created_at=admin.created_at,
+    )
+
+    return AdminUserDetailEnvelope(success=True, data=detail_out)
+
 
 
 # ==============================================================================

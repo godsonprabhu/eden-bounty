@@ -143,6 +143,10 @@ class AdminAssigneeSummary(BaseModel):
     email: EmailStr = Field(..., description="Corporate administrator email address")
     job_title: str | None = Field(default=None, description="Job title or designation")
     roles: list[str] = Field(default_factory=list, description="Assigned administrative roles")
+    is_active: bool = Field(default=True, description="Account active status")
+    must_change_password: bool = Field(default=False, description="Whether password change is required")
+    last_login_at: datetime | None = Field(default=None, description="Timestamp of last login")
+    created_at: datetime | None = Field(default=None, description="Account creation timestamp")
 
 
 class AdminAssigneesEnvelope(BaseModel):
@@ -178,7 +182,7 @@ class PaginationMetadata(BaseModel):
 
 
 class DivisionMetricItem(BaseModel):
-    """Enquiry volume metric per commercial trading division."""
+    """Enquiry volume metric per commercial business division."""
 
     division_id: str
     code: str
@@ -421,3 +425,73 @@ class DashboardActivityEnvelope(BaseModel):
 
     success: bool = True
     data: list[DashboardActivityItem]
+
+
+# ==============================================================================
+# Administrator Management & Password Schemas
+# ==============================================================================
+
+
+class AdminChangePasswordIn(BaseModel):
+    current_password: str = Field(..., min_length=1, max_length=128)
+    new_password: str = Field(..., min_length=12, max_length=128)
+    confirm_password: str = Field(..., min_length=12, max_length=128)
+
+
+class AdminUserDetailOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    email: EmailStr
+    first_name: str
+    last_name: str
+    job_title: str | None = None
+    is_active: bool
+    must_change_password: bool = False
+    roles: list[str] = Field(default_factory=list)
+    last_login_at: datetime | None = None
+    created_at: datetime
+
+
+class AdminUserCreateIn(BaseModel):
+    email: EmailStr
+    first_name: str = Field(..., min_length=1, max_length=100)
+    last_name: str = Field(..., min_length=1, max_length=100)
+    job_title: str | None = Field(default=None, max_length=100)
+    role: str = Field(default="OPERATIONS_ADMIN")
+    temporary_password: str | None = None
+    is_active: bool = True
+
+
+class AdminUserUpdateIn(BaseModel):
+    first_name: str | None = Field(default=None, min_length=1, max_length=100)
+    last_name: str | None = Field(default=None, min_length=1, max_length=100)
+    job_title: str | None = Field(default=None, max_length=100)
+    role: str | None = None
+    is_active: bool | None = None
+
+
+class AdminUserCreatedResponse(BaseModel):
+    admin: AdminUserDetailOut
+    temporary_password: str
+
+
+class AdminUserCreatedEnvelope(BaseModel):
+    success: bool = True
+    data: AdminUserCreatedResponse
+
+
+class AdminUserDetailEnvelope(BaseModel):
+    success: bool = True
+    data: AdminUserDetailOut
+
+
+class AdminUsersListEnvelope(BaseModel):
+    success: bool = True
+    data: list[AdminUserDetailOut]
+
+
+class AdminPasswordChangeEnvelope(BaseModel):
+    success: bool = True
+    message: str
+
