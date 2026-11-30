@@ -1,5 +1,5 @@
 /**
  * Public canonical origin of the website.
- * Set NEXT_PUBLIC_SITE_URL at build time once the production domain is live (no trailing slash).
+ * Set NEXT_PUBLIC_SITE_URL at build time when using a custom production domain.
  */
-export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "https://edenbounty.org").replace(/\/+$/, "");
+export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "https://eden-bounty-client.vercel.app").replace(/\/+$/, "");

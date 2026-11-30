@@ -37,11 +37,11 @@ const jetbrainsMono = JetBrains_Mono({
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: "EDEN BOUNTY Sdn. Bhd. | Wholesale Trading & Business Solutions",
-    template: "%s | EDEN BOUNTY Sdn. Bhd.",
+    default: "Eden Bounty | Trading & Commercial Solutions",
+    template: "%s | Eden Bounty",
   },
   description:
-    "EDEN BOUNTY Sdn. Bhd. (202501058702) is a Malaysia-based wholesale trading and business solutions company operating across commercial services including mineral water, scrap trading, construction / building promotion, petroleum products, furnace oil, and drone solutions.",
+    "Eden Bounty is a Malaysia-based wholesale trading company coordinating commercial enquiries across mineral water, metals recycling, construction, fuels, furnace oil and commercial drone solutions.",
   keywords: [
     "Eden Bounty",
     "EDEN BOUNTY Sdn. Bhd.",
@@ -64,31 +64,28 @@ export const metadata: Metadata = {
     address: false,
     telephone: false,
   },
-  alternates: {
-    canonical: "/",
-  },
   openGraph: {
     type: "website",
     locale: "en_MY",
     url: SITE_URL,
     siteName: "EDEN BOUNTY Sdn. Bhd.",
-    title: "EDEN BOUNTY Sdn. Bhd. | Wholesale Trading & Business Solutions",
+    title: "Eden Bounty | Trading & Commercial Solutions",
     description:
-      "Malaysia-based wholesale trading enterprise operating across its commercial divisions.",
+      "Malaysia-based wholesale trading and commercial services for business buyers.",
     images: [
       {
         url: "/images/hero/hero-industrial.jpg",
         width: 1200,
         height: 630,
-        alt: "Eden Bounty Corporate Wholesale Trading & Solutions",
+        alt: "Eden Bounty wholesale trading and commercial solutions",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "EDEN BOUNTY Sdn. Bhd. | Wholesale Trading & Business Solutions",
+    title: "Eden Bounty | Trading & Commercial Solutions",
     description:
-      "Malaysia-based wholesale trading enterprise operating across its commercial divisions.",
+      "Malaysia-based wholesale trading and commercial services for business buyers.",
     images: ["/images/hero/hero-industrial.jpg"],
   },
   robots: {
@@ -101,6 +98,9 @@ export const metadata: Metadata = {
       "max-image-preview": "large",
       "max-snippet": -1,
     },
+  },
+  verification: {
+    google: process.env.GOOGLE_SITE_VERIFICATION || undefined,
   },
   icons: {
     icon: "/icon.svg",
@@ -137,21 +137,34 @@ export default async function RootLayout({
           dangerouslySetInnerHTML={{
             __html: JSON.stringify({
               "@context": "https://schema.org",
-              "@type": "Organization",
-              name: siteConfig.legalName,
-              alternateName: siteConfig.name,
-              url: SITE_URL,
-              email: siteConfig.contact.email,
-              identifier: siteConfig.contact.registrationNumber,
-              address: {
-                "@type": "PostalAddress",
-                streetAddress: "MRI-1409, Sri Acappella, Jalan 13/33, Section 13",
-                addressLocality: "Shah Alam",
-                postalCode: "40100",
-                addressRegion: "Selangor",
-                addressCountry: "MY",
-              },
-            }),
+              "@graph": [
+                {
+                  "@type": "Organization",
+                  "@id": `${SITE_URL}/#organization`,
+                  name: siteConfig.legalName,
+                  alternateName: siteConfig.name,
+                  url: SITE_URL,
+                  email: siteConfig.contact.email,
+                  identifier: siteConfig.contact.registrationNumber,
+                  address: {
+                    "@type": "PostalAddress",
+                    streetAddress: "MRI-1409, Sri Acappella, Jalan 13/33, Section 13",
+                    addressLocality: "Shah Alam",
+                    postalCode: "40100",
+                    addressRegion: "Selangor",
+                    addressCountry: "MY",
+                  },
+                },
+                {
+                  "@type": "WebSite",
+                  "@id": `${SITE_URL}/#website`,
+                  url: SITE_URL,
+                  name: siteConfig.name,
+                  publisher: { "@id": `${SITE_URL}/#organization` },
+                  inLanguage: "en-MY",
+                },
+              ],
+            }).replace(/</g, "\\u003c"),
           }}
         />
         <script

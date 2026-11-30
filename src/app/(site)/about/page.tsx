@@ -1,15 +1,18 @@
-import type { Metadata } from "next";
 import { PageHero } from "@/components/site/PageHero";
 import { Reveal, SectionHeader, Shell } from "@/components/site/primitives";
 import { CtaBand } from "@/components/site/CtaBand";
 import { siteConfig } from "@/config/site";
+import { createPageMetadata, webPageStructuredData } from "@/lib/seo";
+import { StructuredData } from "@/components/seo/StructuredData";
 
-export const metadata: Metadata = {
-  title: "About",
+const aboutSeo = {
+  title: "About the Company",
   description:
-    "EDEN BOUNTY Sdn. Bhd. is an incorporated Malaysian private limited company based in Shah Alam, Selangor, operating across commercial wholesale services.",
-  alternates: { canonical: "/about" },
+    "Learn about Eden Bounty Sdn. Bhd., a Malaysian wholesale trading and commercial services company based in Shah Alam, Selangor.",
+  path: "/about",
 };
+
+export const metadata = createPageMetadata(aboutSeo);
 
 // Mission & vision are written from the company's published positioning; confirm final wording with management.
 const mission =
@@ -27,6 +30,7 @@ const values = [
 export default function AboutPage() {
   return (
     <>
+      <StructuredData data={webPageStructuredData(aboutSeo)} />
       <PageHero
         eyebrow="About"
         title="A trading house built on clear terms."

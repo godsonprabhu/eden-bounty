@@ -6,6 +6,17 @@ import { CtaBand } from "@/components/site/CtaBand";
 import { siteConfig } from "@/config/site";
 import { businessDivisions } from "@/data/divisions";
 import { tradeWorkflow } from "@/data/operations";
+import { createPageMetadata, webPageStructuredData } from "@/lib/seo";
+import { StructuredData } from "@/components/seo/StructuredData";
+
+const homeSeo = {
+  title: "Eden Bounty | Trading & Commercial Solutions",
+  description:
+    "Eden Bounty is a Malaysia-based wholesale trading company coordinating business enquiries across mineral water, metals recycling, construction, fuels, furnace oil and commercial drone solutions.",
+  path: "/",
+};
+
+export const metadata = createPageMetadata({ ...homeSeo, absoluteTitle: true });
 
 export default function HomePage() {
   const featured = businessDivisions.filter((d) =>
@@ -14,6 +25,7 @@ export default function HomePage() {
 
   return (
     <>
+      <StructuredData data={webPageStructuredData(homeSeo)} />
       <HomeHero />
 
       {/* Company introduction */}

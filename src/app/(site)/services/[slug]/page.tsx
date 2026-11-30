@@ -21,6 +21,9 @@ import { TradeEnquiryForm } from "@/components/forms/TradeEnquiryForm";
 import { businessDivisions } from "@/data/divisions";
 import { siteConfig } from "@/config/site";
 import type { DivisionItem } from "@/types";
+import { SITE_URL } from "@/config/site-url";
+import { createPageMetadata, webPageStructuredData } from "@/lib/seo";
+import { StructuredData } from "@/components/seo/StructuredData";
 
 export const dynamic = "force-dynamic";
 
@@ -73,13 +76,19 @@ async function getService(slug: string): Promise<DivisionItem | null> {
 export async function generateMetadata({ params }: ServicePageProps): Promise<Metadata> {
   const { slug } = await params;
   const service = await getService(slug);
-  if (!service) return { title: "Service Not Found" };
+  if (!service) {
+    return {
+      title: "Service Not Found",
+      robots: { index: false, follow: false },
+    };
+  }
 
-  return {
-    title: `${service.name} — Commercial Services`,
+  return createPageMetadata({
+    title: `${service.name} Commercial Services`,
     description: service.description,
-    alternates: { canonical: `/services/${service.id}` },
-  };
+    path: `/services/${service.id}`,
+    image: service.image,
+  });
 }
 
 export default async function ServiceDetailPage({ params }: ServicePageProps) {
@@ -98,9 +107,26 @@ export default async function ServiceDetailPage({ params }: ServicePageProps) {
   const packagingOptions = service.packagingOptions ?? [];
   const targetCustomers = service.targetCustomers ?? [];
   const subcategories = service.subcategories ?? [];
+  const servicePath = `/services/${service.id}`;
+  const pageTitle = `${service.name} Commercial Services`;
+  const structuredData = {
+    "@context": "https://schema.org",
+    "@graph": [
+      webPageStructuredData({ title: pageTitle, description: service.description, path: servicePath }),
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          { "@type": "ListItem", position: 1, name: "Home", item: SITE_URL },
+          { "@type": "ListItem", position: 2, name: "Services", item: `${SITE_URL}/services` },
+          { "@type": "ListItem", position: 3, name: service.name, item: `${SITE_URL}${servicePath}` },
+        ],
+      },
+    ],
+  };
 
   return (
     <>
+      <StructuredData data={structuredData} />
       {/* 1. Breadcrumb & Service Detail Hero */}
       <section className="relative border-b border-line bg-paper pt-28 pb-14 sm:pt-36 sm:pb-18">
         <Shell>

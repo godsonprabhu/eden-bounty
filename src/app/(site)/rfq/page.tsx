@@ -1,14 +1,18 @@
-import type { Metadata } from "next";
 import { PageHero } from "@/components/site/PageHero";
 import { Shell } from "@/components/site/primitives";
 import { ContactDesk } from "@/components/contact/ContactDesk";
 import { businessDivisions } from "@/data/divisions";
+import { createPageMetadata, webPageStructuredData } from "@/lib/seo";
+import { StructuredData } from "@/components/seo/StructuredData";
 
-export const metadata: Metadata = {
-  title: "Request for Quotation",
-  description: "Submit a commercial trade enquiry or request for quotation to EDEN BOUNTY Sdn. Bhd.",
-  alternates: { canonical: "/rfq" },
+const rfqSeo = {
+  title: "Request a Commercial Quotation",
+  description:
+    "Send a trade enquiry or request a wholesale quotation from Eden Bounty Sdn. Bhd. Choose a business service and provide your commercial requirements.",
+  path: "/rfq",
 };
+
+export const metadata = createPageMetadata(rfqSeo);
 
 export default async function RfqPage({
   searchParams,
@@ -21,6 +25,7 @@ export default async function RfqPage({
 
   return (
     <>
+      <StructuredData data={webPageStructuredData(rfqSeo)} />
       <PageHero
         eyebrow="Contact · Enquiry desk"
         title="Commercial enquiries & RFQ."

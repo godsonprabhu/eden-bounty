@@ -46,6 +46,7 @@ export function ServiceImageSlider({
           alt={alt}
           fill
           priority={priority}
+          loading={priority ? "eager" : "lazy"}
           sizes={sizes}
           className="object-cover transition-transform duration-700 ease-[var(--ease-tide)] group-hover:scale-[1.06] dark:brightness-[0.85]"
         />
@@ -93,6 +94,7 @@ export function ServiceImageSlider({
                 alt={isClone ? "" : `${alt} — image ${idx + 1}`}
                 fill
                 priority={priority && idx === 0}
+                loading={priority && idx === 0 ? "eager" : "lazy"}
                 sizes={sizes}
                 className="object-cover transition-transform duration-700 ease-[var(--ease-tide)] group-hover:scale-[1.06] dark:brightness-[0.85]"
               />

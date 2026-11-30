@@ -10,6 +10,7 @@ export function ContactHeroScene() {
       className="relative min-h-screen w-full bg-paper text-ink pt-28 pb-20 sm:pt-32 sm:pb-28"
       aria-label="Corporate Contact and Operations Desk"
     >
+      <h1 className="sr-only">Contact Eden Bounty</h1>
       {/* =========================================================================
           BACKGROUND LAYER: Cinematic Port & Maritime Terminal
           ========================================================================= */}

@@ -1,4 +1,3 @@
-import type { Metadata } from "next";
 import { PageHero } from "@/components/site/PageHero";
 import { SectionHeader, Shell } from "@/components/site/primitives";
 import { ServiceCard } from "@/components/site/ServiceCard";
@@ -6,14 +5,19 @@ import { CtaBand } from "@/components/site/CtaBand";
 import { businessDivisions } from "@/data/divisions";
 import { divisionClusters } from "@/data/operations";
 import type { DivisionItem } from "@/types";
+import { createPageMetadata, webPageStructuredData } from "@/lib/seo";
+import { StructuredData } from "@/components/seo/StructuredData";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Services",
-  description: "EDEN BOUNTY Sdn. Bhd. organises its wholesale activities into commercial services.",
-  alternates: { canonical: "/services" },
+const servicesSeo = {
+  title: "Wholesale Trading Services",
+  description:
+    "Explore Eden Bounty's active commercial services, including mineral water, scrap trading, construction, petroleum products, furnace oil and drone solutions.",
+  path: "/services",
 };
+
+export const metadata = createPageMetadata(servicesSeo);
 
 async function getServices(): Promise<DivisionItem[]> {
   try {
@@ -77,6 +81,7 @@ export default async function ServicesPage() {
 
   return (
     <>
+      <StructuredData data={webPageStructuredData(servicesSeo)} />
       <PageHero
         eyebrow="Services"
         title="Commercial services."

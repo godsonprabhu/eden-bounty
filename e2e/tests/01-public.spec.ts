@@ -1,9 +1,10 @@
 import { expect, test } from "@playwright/test";
+import { loginAdmin } from "../test-helpers";
 
 test("public navigation and active divisions render", async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto("/");
-  await expect(page).toHaveTitle(/EDEN BOUNTY/);
+  await expect(page).toHaveTitle("Eden Bounty | Trading & Commercial Solutions");
   const primaryNavigation = page.getByRole("navigation", { name: "Primary" });
   const servicesLink = primaryNavigation.getByRole("link", { name: "Services", exact: true });
   await servicesLink.click();
@@ -11,6 +12,65 @@ test("public navigation and active divisions render", async ({ page }) => {
   await expect(page.getByRole("heading", { name: /Mineral Water/ }).first()).toBeVisible();
   await expect(page.getByRole("heading", { name: /Scrap Trading/ }).first()).toBeVisible();
   await expect(page.getByRole("link", { name: /Enquire/ }).first()).toHaveAttribute("href", /\/rfq\?division=/);
+});
+
+test("public SEO metadata, sitemap, robots rules, and private noindex are correct", async ({ page }) => {
+  test.setTimeout(90_000);
+  const canonicalBase = "https://eden-bounty-client.vercel.app";
+  await page.goto("/");
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", canonicalBase);
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /Malaysia-based wholesale trading company/);
+  await expect(page.locator('meta[property="og:title"]')).toHaveAttribute("content", "Eden Bounty | Trading & Commercial Solutions");
+  await expect(page.locator('meta[name="twitter:card"]')).toHaveAttribute("content", "summary_large_image");
+  if (process.env.GOOGLE_SITE_VERIFICATION) {
+    await expect(page.locator('meta[name="google-site-verification"]')).toHaveAttribute("content", process.env.GOOGLE_SITE_VERIFICATION);
+  } else {
+    await expect(page.locator('meta[name="google-site-verification"]')).toHaveCount(0);
+  }
+  const graphScripts = await page.locator('script[type="application/ld+json"]').allTextContents();
+  expect(graphScripts.length).toBeGreaterThanOrEqual(2);
+  expect(graphScripts.map((json) => JSON.parse(json))).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ "@graph": expect.arrayContaining([expect.objectContaining({ "@type": "Organization" }), expect.objectContaining({ "@type": "WebSite" })]) }),
+      expect.objectContaining({ "@type": "WebPage" }),
+    ]),
+  );
+
+  const sitemapResponse = await page.request.get(`${process.env.PW_BASE_URL}/sitemap.xml`);
+  expect(sitemapResponse.status()).toBe(200);
+  const sitemap = await sitemapResponse.text();
+  for (const publicPath of ["", "/about", "/contact", "/services", "/rfq", "/services/mineral-water", "/services/scrap-trading"]) {
+    expect(sitemap).toContain(`${canonicalBase}${publicPath}`);
+  }
+  for (const privateOrRedirected of ["/admin", "/account", "/investors/portal", "/login", "/operations"]) {
+    expect(sitemap).not.toContain(`${canonicalBase}${privateOrRedirected}`);
+  }
+
+  const robotsResponse = await page.request.get(`${process.env.PW_BASE_URL}/robots.txt`);
+  expect(robotsResponse.status()).toBe(200);
+  const robots = await robotsResponse.text();
+  expect(robots).toContain(`Sitemap: ${canonicalBase}/sitemap.xml`);
+  for (const privatePath of ["/admin", "/account", "/investors/portal", "/login", "/api/"]) {
+    expect(robots).toContain(`Disallow: ${privatePath}`);
+  }
+  expect(robots).not.toContain("Disallow: /services");
+
+  for (const publicPath of ["/about", "/contact", "/services", "/rfq", "/services/mineral-water"]) {
+    const response = await page.goto(publicPath, { waitUntil: "domcontentloaded" });
+    expect(response?.status()).toBe(200);
+    await expect(page).toHaveTitle(/.+/);
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", `${canonicalBase}${publicPath}`);
+    await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /.+/);
+    await expect(page.locator('meta[name="robots"]')).not.toHaveAttribute("content", /noindex/);
+  }
+
+  for (const privatePath of ["/login", "/register", "/forgot-password", "/reset-password", "/verify-email", "/auth/google/callback", "/investors/login"]) {
+    await page.goto(privatePath, { waitUntil: "domcontentloaded" });
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+  }
+
+  await loginAdmin(page);
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
 });
 
 test("about and services pages are reachable from the public navigation", async ({ page }) => {

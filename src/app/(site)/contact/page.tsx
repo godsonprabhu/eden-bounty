@@ -1,17 +1,21 @@
-import type { Metadata } from "next";
 import { ContactHeroScene } from "@/components/contact/ContactHeroScene";
+import { createPageMetadata, webPageStructuredData } from "@/lib/seo";
+import { StructuredData } from "@/components/seo/StructuredData";
 
-export const metadata: Metadata = {
-  title: "Contact Us | EDEN BOUNTY Sdn. Bhd.",
+const contactSeo = {
+  title: "Contact Eden Bounty",
   description:
-    "Direct corporate contact desk for EDEN BOUNTY SDN. BHD. in Shah Alam, Selangor, Malaysia. Connect with our corporate team or submit an inquiry online.",
-  alternates: { canonical: "/contact" },
+    "Contact Eden Bounty Sdn. Bhd. in Shah Alam, Selangor, Malaysia, or send a commercial enquiry to the business team.",
+  path: "/contact",
 };
+
+export const metadata = createPageMetadata(contactSeo);
 
 export default function ContactPage() {
   return (
-    <main className="min-h-screen w-full bg-paper">
+    <>
+      <StructuredData data={webPageStructuredData(contactSeo)} />
       <ContactHeroScene />
-    </main>
+    </>
   );
 }

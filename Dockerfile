@@ -8,7 +8,7 @@ RUN npm ci --no-audit --no-fund
 FROM node:22-alpine AS build
 WORKDIR /app
 # Canonical public origin (metadata, sitemap, robots, JSON-LD). Baked in at build time.
-ARG NEXT_PUBLIC_SITE_URL=https://edenbounty.org
+ARG NEXT_PUBLIC_SITE_URL=https://eden-bounty-client.vercel.app
 # Where the Next server proxies /api/v1/* (fallback path; Caddy routes /api/* directly in production).
 ARG INTERNAL_BACKEND_URL=http://backend:8000
 ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL \
