@@ -59,18 +59,18 @@ async def get_health(response: Response) -> HealthResponse:
 
 @router.get("/diagnostics/database-dns", response_model=DatabaseDnsResponse)
 async def get_database_dns() -> DatabaseDnsResponse:
-    """Resolve the known database pooler hostname without reading DATABASE_URL.
-
-    This temporary diagnostic intentionally reports only DNS resolution and IPs;
-    resolver errors and connection configuration are not returned or logged.
-    """
-    hostname = "aws-1-ap-southeast-1.pooler.supabase.com"
+    """Resolve the hostname configured in DATABASE_URL."""
     try:
+        db_url = make_url(settings.async_database_url)
+        hostname = db_url.host or ""
+        port = db_url.port or 5432
+
         records = await asyncio.to_thread(
-            socket.getaddrinfo, hostname, 5432, type=socket.SOCK_STREAM
+            socket.getaddrinfo, hostname, port, type=socket.SOCK_STREAM
         )
         addresses = sorted({record[4][0] for record in records})
-    except OSError:
+    except Exception:
+        hostname = "unavailable"
         addresses = []
 
     return DatabaseDnsResponse(
