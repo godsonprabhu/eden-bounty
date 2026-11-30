@@ -5,6 +5,7 @@ import socket
 from datetime import UTC, datetime
 
 from app.core.config import settings
+from sqlalchemy.engine import make_url
 from app.db.session import check_database_connection
 from fastapi import APIRouter, Response, status
 from pydantic import BaseModel
