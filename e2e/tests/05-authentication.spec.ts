@@ -2,6 +2,22 @@ import { execFileSync } from "node:child_process";
 import { expect, test } from "@playwright/test";
 import { customerBEmail, customerEmail, loginCustomer, loginAdmin, ids } from "../test-helpers";
 
+test("same-origin API proxy normalizes the trusted frontend origin and rejects foreign origins", async ({ request }) => {
+  const frontendOrigin = new URL(process.env.PW_BASE_URL!).origin;
+  const accepted = await request.get(`${process.env.PW_BASE_URL}/api/v1/auth/me`, {
+    headers: { Origin: frontendOrigin },
+  });
+  // A 401 confirms the request reached FastAPI's session validation instead of failing its origin check.
+  expect(accepted.status()).toBe(401);
+
+  const rejected = await request.post(`${process.env.PW_BASE_URL}/api/v1/auth/login`, {
+    headers: { Origin: "https://attacker.example" },
+    data: { email: "nobody@example.invalid", password: "not-a-real-password" },
+  });
+  expect(rejected.status()).toBe(403);
+  expect((await rejected.json()).detail).toBe("Request origin not permitted by security policy");
+});
+
 test("forgot-password uses a generic response without sending email", async ({ page }) => {
   await page.goto("/forgot-password");
   await page.getByLabel("Email").fill(customerEmail);

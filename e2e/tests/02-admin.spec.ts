@@ -4,6 +4,9 @@ import { ids, loginAdmin } from "../test-helpers";
 test("admin reviews a seeded enquiry, converts it to an order, and logs out", async ({ page }) => {
   test.setTimeout(80_000);
   await loginAdmin(page);
+  const meResponse = await page.request.get(`${process.env.PW_BASE_URL}/api/v1/auth/me`);
+  expect(meResponse.status()).toBe(200);
+  expect((await meResponse.json()).data.email).toBe(process.env.PW_ADMIN_EMAIL);
   await expect(page.getByRole("link", { name: "Enquiries" })).toBeVisible();
 
   await page.goto(`/admin/enquiries/${ids.enquiryId}`);

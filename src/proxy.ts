@@ -1,5 +1,119 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+const API_PROXY_ORIGIN = "https://eden-bounty-client.vercel.app";
+
+function exactHttpsOrigin(value: string | undefined): string | null {
+  if (!value) return null;
+  try {
+    const parsed = new URL(value.trim());
+    if (
+      parsed.protocol !== "https:" ||
+      parsed.origin !== value.trim().replace(/\/$/, "") ||
+      parsed.username ||
+      parsed.password ||
+      parsed.pathname !== "/" ||
+      parsed.search ||
+      parsed.hash
+    ) {
+      return null;
+    }
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+function vercelHostOrigin(value: string | undefined): string | null {
+  if (!value) return null;
+  const host = value.trim().replace(/^https:\/\//i, "").replace(/\/$/, "");
+  if (!host || /[\s/@?#*]/.test(host)) return null;
+  return exactHttpsOrigin(`https://${host}`);
+}
+
+function trustedFrontendOrigins(): Set<string> {
+  const origins = new Set<string>([API_PROXY_ORIGIN]);
+  const configuredSiteOrigin = exactHttpsOrigin(process.env.NEXT_PUBLIC_SITE_URL);
+  if (configuredSiteOrigin) origins.add(configuredSiteOrigin);
+
+  for (const variable of ["VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL"]) {
+    const origin = vercelHostOrigin(process.env[variable]);
+    if (origin) origins.add(origin);
+  }
+
+  // Add only explicitly listed HTTPS origins. Wildcards and malformed entries are ignored.
+  try {
+    const configuredOrigins: unknown = JSON.parse(process.env.VERCEL_ALLOWED_ORIGINS || "[]");
+    if (Array.isArray(configuredOrigins)) {
+      for (const value of configuredOrigins) {
+        if (typeof value === "string") {
+          const origin = exactHttpsOrigin(value);
+          if (origin) origins.add(origin);
+        }
+      }
+    }
+  } catch {
+    // Invalid optional configuration does not widen the trusted-origin list.
+  }
+
+  if (process.env.NODE_ENV === "development") {
+    origins.add("http://localhost:3000");
+    origins.add("http://localhost:3001");
+    origins.add("http://127.0.0.1:3000");
+    origins.add("http://127.0.0.1:3001");
+  }
+  return origins;
+}
+
+function requestOrigin(request: NextRequest): string | null {
+  const originHeader = request.headers.get("origin");
+  if (originHeader) {
+    try {
+      const parsed = new URL(originHeader);
+      return parsed.origin === originHeader ? parsed.origin : null;
+    } catch {
+      return null;
+    }
+  }
+
+  const referer = request.headers.get("referer");
+  if (!referer) return null;
+  try {
+    return new URL(referer).origin;
+  } catch {
+    return null;
+  }
+}
+
+function publicRequestOrigin(request: NextRequest): string | null {
+  // Next's parsed URL can reflect an internal adapter origin. Host is the authority the browser
+  // addressed; Vercel's forwarded proto restores HTTPS at its TLS edge.
+  const host = request.headers.get("host");
+  if (!host) return null;
+  const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",", 1)[0]?.trim();
+  const protocol = forwardedProto === "https" || forwardedProto === "http"
+    ? `${forwardedProto}:`
+    : request.nextUrl.protocol;
+  try {
+    return new URL(`${protocol}//${host}`).origin;
+  } catch {
+    return null;
+  }
+}
+
+function isTrustedFrontendOrigin(origin: string, trustedOrigins: Set<string>): boolean {
+  if (trustedOrigins.has(origin)) return true;
+  if (process.env.NODE_ENV !== "development") return false;
+  try {
+    const parsed = new URL(origin);
+    return (
+      parsed.protocol === "http:" &&
+      ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * 1. Content-Security-Policy (security remediation, finding 3).
  *
@@ -58,6 +172,33 @@ function cspMode(): "enforce" | "report-only" | "off" {
 
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
+
+  // The browser talks only to this same-origin endpoint. Vercel deployment URLs and branch
+  // aliases are checked exactly here, then normalized to the one canonical origin allowed by
+  // FastAPI. The rewrite still forwards the browser's Cookie and CSRF headers unchanged.
+  if (pathname === "/api/v1" || pathname.startsWith("/api/v1/")) {
+    const actualOrigin = publicRequestOrigin(request);
+    const trustedOrigins = trustedFrontendOrigins();
+    const suppliedOrigin = requestOrigin(request);
+    if (
+      !actualOrigin ||
+      !isTrustedFrontendOrigin(actualOrigin, trustedOrigins) ||
+      (suppliedOrigin !== null && suppliedOrigin !== actualOrigin) ||
+      ((request.headers.has("origin") || request.headers.has("referer")) && suppliedOrigin === null)
+    ) {
+      return NextResponse.json({ detail: "Request origin not permitted by security policy" }, { status: 403 });
+    }
+
+    const requestHeaders = new Headers(request.headers);
+    if (suppliedOrigin !== null) {
+      requestHeaders.set(
+        "Origin",
+        process.env.NODE_ENV === "development" ? actualOrigin : API_PROXY_ORIGIN,
+      );
+    }
+    return NextResponse.next({ request: { headers: requestHeaders } });
+  }
+
   const area = AREAS.find((a) => pathname === a.prefix || pathname.startsWith(`${a.prefix}/`));
   if (area && !request.cookies.has(area.cookie)) {
     const url = request.nextUrl.clone();
@@ -83,7 +224,8 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    // Every page. Not the API (proxied to FastAPI, JSON only), build assets or public files.
+    // API calls pass through the origin-normalizing proxy; static assets and public files do not.
+    "/api/v1/:path*",
     "/((?!api/|_next/static|_next/image|favicon\\.ico|.*\\.(?:svg|png|jpe?g|webp|avif|gif|ico|txt|xml|webmanifest|woff2?|ttf|map)$).*)",
   ],
 };
