@@ -2,7 +2,8 @@
 
 Implements asynchronous connection pooling with asyncpg for EDEN BOUNTY.
 """
-
+import logging
+logger = logging.getLogger(__name__)
 from collections.abc import AsyncGenerator
 
 from sqlalchemy import text
@@ -53,5 +54,6 @@ async def check_database_connection() -> bool:
         async with engine.connect() as conn:
             result = await conn.execute(text("SELECT 1"))
             return result.scalar() == 1
-    except (SQLAlchemyError, OSError):
+    except Exception:
+        logger.exception("Database connectivity check failed")
         return False
