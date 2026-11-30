@@ -21,13 +21,13 @@ class HealthResponse(BaseModel):
 
 
 class DatabaseDnsResponse(BaseModel):
-    """Credential-free DNS diagnostic for the configured Supabase pooler."""
+    """Credential-free database network diagnostic."""
 
     status: str
     hostname: str
     addresses: list[str]
+    tcp_status: str
     timestamp: str
-
 
 @router.get("/health", response_model=HealthResponse)
 async def get_health(response: Response) -> HealthResponse:
@@ -59,7 +59,11 @@ async def get_health(response: Response) -> HealthResponse:
 
 @router.get("/diagnostics/database-dns", response_model=DatabaseDnsResponse)
 async def get_database_dns() -> DatabaseDnsResponse:
-    """Resolve the hostname configured in DATABASE_URL."""
+    """Test DNS resolution and TCP connectivity to the configured database."""
+    hostname = "unavailable"
+    addresses = []
+    tcp_status = "not_tested"
+
     try:
         db_url = make_url(settings.async_database_url)
         hostname = db_url.host or ""
@@ -69,13 +73,26 @@ async def get_database_dns() -> DatabaseDnsResponse:
             socket.getaddrinfo, hostname, port, type=socket.SOCK_STREAM
         )
         addresses = sorted({record[4][0] for record in records})
+
+        if addresses:
+            try:
+                await asyncio.to_thread(
+                    socket.create_connection,
+                    (hostname, port),
+                    5,
+                )
+                tcp_status = "connected"
+            except OSError:
+                tcp_status = "failed"
+
     except Exception:
-        hostname = "unavailable"
         addresses = []
+        tcp_status = "failed"
 
     return DatabaseDnsResponse(
         status="resolved" if addresses else "unresolved",
         hostname=hostname,
         addresses=addresses,
+        tcp_status=tcp_status,
         timestamp=datetime.now(UTC).isoformat(),
     )
