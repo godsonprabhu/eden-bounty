@@ -40,13 +40,17 @@ variable is absent.
    supports HTML-tag verification for this Vercel-hosted site.
 3. Choose the **HTML tag** verification method. Copy only the token from the tag's `content` value,
    not the full `<meta>` element. Do not use a made-up token.
-4. In Vercel, add `GOOGLE_SITE_VERIFICATION` with that exact token for the Production environment.
-   This is a public verification token, not an application secret. Redeploy the frontend.
+4. In Vercel, add `GOOGLE_SITE_VERIFICATION` with only that exact token for the Production
+   environment. Do not include `content=`, surrounding quotes, or the `<meta>` tag. This is a public
+   verification token, not an application secret. Redeploy the frontend.
 5. Open the deployed homepage source or inspect its `<head>` and confirm it contains
    `<meta name="google-site-verification" content="...">` with the token you received.
 6. Return to Search Console and select **Verify**.
 
 If `GOOGLE_SITE_VERIFICATION` is unset, the app runs normally and emits no Google verification tag.
+The metadata configuration also strips a copied `content="TOKEN"` wrapper or extracts the token
+from Google's full verification tag. Unsupported values are omitted instead of being emitted as a
+malformed verification tag.
 
 ## Submit the sitemap
 

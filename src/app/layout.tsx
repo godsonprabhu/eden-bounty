@@ -11,6 +11,7 @@ import {
 import "./globals.css";
 import { SITE_URL } from "@/config/site-url";
 import { siteConfig } from "@/config/site";
+import { normalizeGoogleSiteVerification } from "@/lib/google-site-verification";
 
 const instrumentSerif = Instrument_Serif({
   subsets: ["latin"],
@@ -100,7 +101,7 @@ export const metadata: Metadata = {
     },
   },
   verification: {
-    google: process.env.GOOGLE_SITE_VERIFICATION || undefined,
+    google: normalizeGoogleSiteVerification(process.env.GOOGLE_SITE_VERIFICATION),
   },
   icons: {
     icon: "/icon.svg",
