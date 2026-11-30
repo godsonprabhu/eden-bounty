@@ -22,13 +22,14 @@ class HealthResponse(BaseModel):
 
 
 class DatabaseDnsResponse(BaseModel):
-    """Credential-free database network diagnostic."""
-
     status: str
     hostname: str
     addresses: list[str]
     tcp_status: str
+    diagnostic_stage: str
+    error_type: str | None
     timestamp: str
+
 
 @router.get("/health", response_model=HealthResponse)
 async def get_health(response: Response) -> HealthResponse:
@@ -60,34 +61,45 @@ async def get_health(response: Response) -> HealthResponse:
 
 @router.get("/diagnostics/database-dns", response_model=DatabaseDnsResponse)
 async def get_database_dns() -> DatabaseDnsResponse:
-    """Test DNS resolution and TCP connectivity to the configured database."""
+    """Safely diagnose configured database DNS and TCP connectivity."""
+
     hostname = "unavailable"
     addresses = []
     tcp_status = "not_tested"
+    diagnostic_stage = "initialization"
+    error_type = None
 
     try:
+        diagnostic_stage = "parse_database_url"
         db_url = make_url(settings.async_database_url)
         hostname = db_url.host or ""
         port = db_url.port or 5432
 
+        diagnostic_stage = "dns_resolution"
         records = await asyncio.to_thread(
             socket.getaddrinfo, hostname, port, type=socket.SOCK_STREAM
         )
         addresses = sorted({record[4][0] for record in records})
 
+        diagnostic_stage = "tcp_connection"
+
         if addresses:
             try:
-                await asyncio.to_thread(
+                connection = await asyncio.to_thread(
                     socket.create_connection,
                     (hostname, port),
                     5,
                 )
+                connection.close()
                 tcp_status = "connected"
-            except OSError:
+            except OSError as exc:
                 tcp_status = "failed"
+                error_type = type(exc).__name__
 
-    except Exception:
-        addresses = []
+        diagnostic_stage = "completed"
+
+    except Exception as exc:
+        error_type = type(exc).__name__
         tcp_status = "failed"
 
     return DatabaseDnsResponse(
@@ -95,5 +107,7 @@ async def get_database_dns() -> DatabaseDnsResponse:
         hostname=hostname,
         addresses=addresses,
         tcp_status=tcp_status,
+        diagnostic_stage=diagnostic_stage,
+        error_type=error_type,
         timestamp=datetime.now(UTC).isoformat(),
     )
