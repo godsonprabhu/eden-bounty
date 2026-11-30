@@ -43,3 +43,37 @@ async def test_health_endpoint_degraded_when_db_down(async_client: AsyncClient):
         data = response.json()
         assert data["status"] == "degraded"
         assert data["database"] == "disconnected"
+
+
+@pytest.mark.asyncio
+async def test_database_dns_diagnostic_resolves_fixed_host(async_client: AsyncClient):
+    records = [
+        (2, 1, 6, "", ("203.0.113.10", 5432)),
+        (2, 1, 6, "", ("203.0.113.10", 5432)),
+        (10, 1, 6, "", ("2001:db8::10", 5432, 0, 0)),
+    ]
+    with patch("app.api.v1.endpoints.health.socket.getaddrinfo", return_value=records):
+        response = await async_client.get("/api/v1/diagnostics/database-dns")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "resolved"
+    assert data["hostname"] == "aws-1-ap-southeast-1.pooler.supabase.com"
+    assert data["addresses"] == ["2001:db8::10", "203.0.113.10"]
+    assert set(data) == {"status", "hostname", "addresses", "timestamp"}
+    assert "DATABASE_URL" not in response.text
+    assert "password" not in response.text
+
+
+@pytest.mark.asyncio
+async def test_database_dns_diagnostic_suppresses_resolver_error(async_client: AsyncClient):
+    with patch(
+        "app.api.v1.endpoints.health.socket.getaddrinfo",
+        side_effect=OSError("resolver failed with private diagnostic details"),
+    ):
+        response = await async_client.get("/api/v1/diagnostics/database-dns")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "unresolved"
+    assert response.json()["addresses"] == []
+    assert "private diagnostic details" not in response.text
