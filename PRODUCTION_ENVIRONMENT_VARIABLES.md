@@ -16,7 +16,7 @@ Compose config or env-file contents in shared logs.
 |---|---:|---|
 | `SITE_DOMAIN` | Yes | Hostname served by Caddy and baked into frontend metadata. Staging: `staging.edenbounty.org`; production: apex domain. Changing it requires a frontend rebuild. |
 | `ACME_EMAIL` | Yes | Address for Let's Encrypt notices. |
-| `CORS_ORIGINS` | Yes | JSON list of exact HTTPS browser origins. For staging: `["https://staging.edenbounty.org"]`. No wildcard, HTTP, localhost, or production origins in staging. Also checked for sensitive request origins. |
+| `CORS_ORIGINS` | Yes | JSON list of exact HTTPS browser origins. For the Vercel frontend include `https://eden-bounty-client.vercel.app` (and the canonical site origin if used). For staging: `["https://staging.edenbounty.org"]`. No wildcard, HTTP, localhost, or production origins in staging. Also checked for sensitive request origins. |
 | `DATABASE_URL` | Yes | PostgreSQL 16 SQLAlchemy URL using `postgresql+asyncpg://`; managed DB must use TLS and direct or session-pooler mode. Use a dedicated staging database. URL-encode reserved password characters. |
 | `RELEASE_TAG` | Recommended | Immutable unique image tag for release tracking and rollback. Avoid `latest`. |
 | `CADDY_GLOBAL_OPTIONS` | No | Empty on real servers; `local_certs` only for local rehearsal. |

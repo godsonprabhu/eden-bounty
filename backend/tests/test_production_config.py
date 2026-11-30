@@ -8,7 +8,11 @@ from app.core.config import Settings
 SAFE = {
     "APP_ENV": "production",
     "DEBUG": False,
-    "CORS_ORIGINS": ["https://edenbounty.org", "https://www.edenbounty.org"],
+    "CORS_ORIGINS": [
+        "https://edenbounty.org",
+        "https://www.edenbounty.org",
+        "https://eden-bounty-client.vercel.app",
+    ],
     "DATABASE_URL": "postgresql+asyncpg://eb_app:strong-unique-secret@db.example.internal:5432/postgres",
     "PUBLIC_SITE_URL": "https://edenbounty.org",
 }
@@ -22,6 +26,8 @@ def test_safe_production_settings_load():
     s = build()
     assert s.is_production
     assert s.session_cookie_secure is True
+    assert "https://eden-bounty-client.vercel.app" in s.all_allowed_origins
+    assert s.SESSION_COOKIE_SAMESITE.lower() == "lax"
 
 
 @pytest.mark.parametrize(

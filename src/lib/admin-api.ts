@@ -44,7 +44,8 @@ import {
   AdminUserDetailEnvelope,
 } from "@/types/admin";
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "";
+// Always use the same-origin Next.js rewrite so session cookies remain first-party.
+const API_BASE_URL = "";
 
 export class AdminApiError extends Error {
   status: number;

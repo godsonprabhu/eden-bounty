@@ -7,7 +7,8 @@
  * - Authorisation is decided by the API. Nothing here grants access; a 401/403 is simply surfaced.
  */
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "";
+// Always use the same-origin Next.js rewrite so session cookies remain first-party.
+const API_BASE_URL = "";
 
 export class ApiError extends Error {
   status: number;

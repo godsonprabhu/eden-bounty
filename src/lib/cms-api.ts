@@ -3,7 +3,8 @@
  * Type-safe interface for Investor Content, Services, and Company Management.
  */
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "";
+// Always use the same-origin Next.js rewrite so session cookies remain first-party.
+const API_BASE_URL = "";
 
 export interface Envelope<T> {
   data: T;

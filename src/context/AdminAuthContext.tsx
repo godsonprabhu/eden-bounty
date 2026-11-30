@@ -85,8 +85,11 @@ export function AdminAuthProvider({ children }: AdminAuthProviderProps) {
       // Only an administrator session populates the admin console state. A customer signing in
       // on the same page gets a customer cookie and is sent to the customer dashboard.
       if (result.accountType === "ADMIN") {
-        setUser(result.user);
-        setCsrfToken(result.csrfToken);
+        // Confirm the browser accepted and returned the HttpOnly cookie before treating login as
+        // complete. This also hydrates the same identity used after a page refresh.
+        const session = await apiGetMe();
+        setUser(session.user);
+        setCsrfToken(session.csrfToken);
       }
       return { accountType: result.accountType, redirectTo: result.redirectTo };
     } finally {

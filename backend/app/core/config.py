@@ -91,7 +91,14 @@ class Settings(BaseSettings):
 
     # CORS Origins
     CORS_ORIGINS: list[str] = Field(
-        default=["http://localhost:3000", "http://127.0.0.1:3000", "http://localhost:3001", "http://127.0.0.1:3001", "https://edenbounty.org"],
+        default=[
+            "http://localhost:3000",
+            "http://127.0.0.1:3000",
+            "http://localhost:3001",
+            "http://127.0.0.1:3001",
+            "https://edenbounty.org",
+            "https://eden-bounty-client.vercel.app",
+        ],
         description="Allowed CORS origins",
     )
     PREVIEW_ORIGIN: str | None = Field(
