@@ -46,7 +46,7 @@ async def send_email(to: str, subject: str, body: str) -> bool:
         await asyncio.to_thread(_send_blocking, message)
         return True
     except (OSError, smtplib.SMTPException) as exc:
-        logger.error("Transactional email could not be sent (%s)", type(exc).__name__)
+        logger.exception("Transactional email delivery failed")
         return False
 
 
