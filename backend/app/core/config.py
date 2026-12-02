@@ -226,6 +226,18 @@ class Settings(BaseSettings):
         default=20,
         description="Forgot-password requests accepted per client IP per hour before HTTP 429",
     )
+    PASSWORD_RESET_OTP_TTL_MINUTES: int = Field(
+        default=5,
+        ge=1,
+        le=30,
+        description="Password reset 6-digit OTP lifetime (minutes)",
+    )
+    PASSWORD_RESET_OTP_COOLDOWN_SECONDS: int = Field(
+        default=60,
+        ge=0,
+        le=600,
+        description="Minimum cooldown (seconds) between OTP requests for the same email",
+    )
     AUTH_TOKEN_RETENTION_DAYS: int = Field(
         default=7,
         ge=0,

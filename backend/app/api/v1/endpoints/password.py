@@ -12,10 +12,13 @@ Administrator passwords are not handled here: administrators are provisioned and
 gets the same generic answer as an unknown address and does nothing.
 """
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 import hashlib
+import logging
 import secrets
 from typing import Annotated
+import uuid
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from sqlalchemy import delete, select, update
@@ -62,6 +65,11 @@ from app.services.password_links import (
 )
 
 router = APIRouter(prefix="/auth/password", tags=["Authentication: password links"])
+logger = logging.getLogger(__name__)
+
+
+def _request_id(request: Request) -> str:
+    return request.headers.get("x-request-id") or str(uuid.uuid4())
 
 INVALID_LINK = "This link is invalid or has expired. Please request a new one."
 GENERIC_OTP_RESPONSE = (
@@ -79,17 +87,28 @@ def generate_numeric_otp(length: int = 6) -> str:
 async def request_password_otp(
     payload: RequestPasswordOtpIn,
     request: Request,
-    background: BackgroundTasks,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> Message:
     """Initiates password recovery via 6-digit email OTP.
 
-    Timing-safe generic responses prevent email enumeration attacks.
-    Administrator emails are explicitly blocked from portal recovery.
+    Refuses with HTTP 503 if email delivery is unavailable or provider delivery fails,
+    so the UI never falsely claims an OTP was dispatched. Timing-safe generic responses
+    prevent email enumeration attacks, and administrator emails are explicitly blocked.
     """
     validate_request_origin(request)
     await password_reset_throttle.check_ip(request)
+
+    if not email_delivery_available():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Password recovery email delivery is currently unavailable. "
+                "Please contact an administrator for assistance."
+            ),
+        )
+
     email = str(payload.email).strip().lower()
+    await password_reset_throttle.check_resend_cooldown(email)
 
     if not await password_reset_throttle.allow_email(email):
         return Message(message=GENERIC_OTP_RESPONSE)
@@ -98,7 +117,7 @@ async def request_password_otp(
     admin_stmt = select(AdminUser.id).where(AdminUser.email == email)
     admin_id = (await db.execute(admin_stmt)).scalar_one_or_none()
     if admin_id:
-        verify_dummy_password()
+        await asyncio.to_thread(verify_dummy_password)
         record_security_event(
             db,
             "ADMIN_PASSWORD_RESET_OTP_REFUSED",
@@ -111,12 +130,12 @@ async def request_password_otp(
         await db.commit()
         return Message(message=GENERIC_OTP_RESPONSE)
 
-    # 2. Check for active portal user
+    # 2. Check for active, non-archived portal user
     portal_stmt = select(PortalUser).where(PortalUser.email == email).with_for_update()
     user = (await db.execute(portal_stmt)).scalar_one_or_none()
 
     now = datetime.now(UTC)
-    if user and user.is_active:
+    if user and user.is_active and user.archived_at is None:
         # Invalidate any earlier unverified or active OTPs for this user
         await db.execute(
             update(PortalPasswordResetOtp)
@@ -131,7 +150,8 @@ async def request_password_otp(
         otp = generate_numeric_otp(6)
         salt = secrets.token_hex(16)
         otp_hash = hashlib.sha256(f"{salt}{otp}".encode("utf-8")).hexdigest()
-        expires_at = now + timedelta(minutes=5)
+        ttl_minutes = settings.PASSWORD_RESET_OTP_TTL_MINUTES
+        expires_at = now + timedelta(minutes=ttl_minutes)
 
         otp_record = PortalPasswordResetOtp(
             portal_user_id=user.id,
@@ -148,8 +168,24 @@ async def request_password_otp(
         )
         db.add(otp_record)
 
-        if email_delivery_available():
-            background.add_task(send_password_reset_otp_email, user.email, user.full_name, otp)
+        sent = await send_password_reset_otp_email(user.email, user.full_name, otp)
+        if not sent:
+            # Invalidate the undelivered OTP immediately so nothing usable remains
+            otp_record.used_at = now
+            record_security_event(
+                db,
+                f"{user.role}_PASSWORD_RESET_OTP_EMAIL_FAILED",
+                "portal_users",
+                user.id,
+                actor_email=user.email,
+                new_state={"delivery": "EMAIL", "otp_invalidated": True},
+                request=request,
+            )
+            await db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Unable to send verification code email at this time. Please try again later.",
+            )
 
         record_security_event(
             db,
@@ -157,12 +193,12 @@ async def request_password_otp(
             "portal_users",
             user.id,
             actor_email=user.email,
-            new_state={"delivery": "EMAIL" if email_delivery_available() else "MANUAL", "expires_in_minutes": 5},
+            new_state={"delivery": "EMAIL", "expires_in_minutes": ttl_minutes},
             request=request,
         )
         await db.commit()
     else:
-        verify_dummy_password()
+        await asyncio.to_thread(verify_dummy_password)
 
     return Message(message=GENERIC_OTP_RESPONSE)
 
@@ -176,13 +212,19 @@ async def verify_password_otp(
     """Verifies a single-use 6-digit OTP and generates an ephemeral reset ticket."""
     validate_request_origin(request)
     await login_failure_throttle.ensure_allowed(request)
+    req_id = _request_id(request)
     email = str(payload.email).strip().lower()
     clean_otp = str(payload.otp).strip()
 
     portal_stmt = select(PortalUser).where(PortalUser.email == email)
     user = (await db.execute(portal_stmt)).scalar_one_or_none()
-    if not user or not user.is_active:
-        verify_dummy_password()
+    if not user or not user.is_active or user.archived_at is not None:
+        logger.warning(
+            "OTP verify rejected request_id=%s account_type=%s otp_id=none expired=unknown result=rejected reason=inactive_or_unknown_user",
+            req_id,
+            user.role if user else "UNKNOWN",
+        )
+        await asyncio.to_thread(verify_dummy_password)
         await login_failure_throttle.record_failure(request)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -203,9 +245,18 @@ async def verify_password_otp(
     otp_record = (await db.execute(otp_stmt)).scalars().first()
 
     if not otp_record or otp_record.expires_at <= now:
+        expired = bool(otp_record and otp_record.expires_at <= now)
         if otp_record and otp_record.expires_at <= now:
             otp_record.used_at = now
             await db.commit()
+        logger.warning(
+            "OTP verify rejected request_id=%s account_type=%s otp_id=%s expired=%s result=rejected reason=%s",
+            req_id,
+            user.role,
+            str(otp_record.id) if otp_record else "none",
+            expired,
+            "expired" if expired else "no_active_otp",
+        )
         await login_failure_throttle.record_failure(request)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -215,6 +266,12 @@ async def verify_password_otp(
     if otp_record.attempts >= otp_record.max_attempts:
         otp_record.used_at = now
         await db.commit()
+        logger.warning(
+            "OTP verify rejected request_id=%s account_type=%s otp_id=%s expired=false result=rejected reason=max_attempts_exceeded",
+            req_id,
+            user.role,
+            str(otp_record.id),
+        )
         await login_failure_throttle.record_failure(request)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -229,6 +286,12 @@ async def verify_password_otp(
         await db.commit()
         await login_failure_throttle.record_failure(request)
         remaining = max(0, otp_record.max_attempts - otp_record.attempts)
+        logger.warning(
+            "OTP verify rejected request_id=%s account_type=%s otp_id=%s expired=false result=rejected reason=otp_mismatch",
+            req_id,
+            user.role,
+            str(otp_record.id),
+        )
         if remaining > 0:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -254,6 +317,12 @@ async def verify_password_otp(
         request=request,
     )
     await db.commit()
+    logger.info(
+        "OTP verify succeeded request_id=%s account_type=%s otp_id=%s expired=false result=verified reason=none",
+        req_id,
+        user.role,
+        str(otp_record.id),
+    )
 
     return Envelope(
         data=VerifyPasswordOtpOut(
@@ -295,6 +364,13 @@ async def reset_password_with_otp(
         )
 
     otp_record, user = result
+    if not user.is_active or user.archived_at is not None:
+        otp_record.used_at = now
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired reset session. Please request a new code.",
+        )
     if otp_record.expires_at <= now:
         otp_record.used_at = now
         await db.commit()
@@ -312,8 +388,16 @@ async def reset_password_with_otp(
             detail=reason or "Password does not meet security requirements.",
         )
 
-    # Invalidate OTP record
+    # Invalidate OTP record and any other outstanding OTPs for this user
     otp_record.used_at = now
+    await db.execute(
+        update(PortalPasswordResetOtp)
+        .where(
+            PortalPasswordResetOtp.portal_user_id == user.id,
+            PortalPasswordResetOtp.used_at.is_(None),
+        )
+        .values(used_at=now)
+    )
 
     # Update password and clear lockouts
     user.password_hash = hash_password(payload.new_password)

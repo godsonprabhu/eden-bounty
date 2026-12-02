@@ -141,6 +141,7 @@ class PasswordResetRequestThrottle:
     def __init__(self) -> None:
         self._by_email = SlidingWindowCounter()
         self._by_ip = SlidingWindowCounter()
+        self._last_otp_by_email: dict[str, float] = {}
         self._lock = asyncio.Lock()
 
     async def check_ip(self, request: Request) -> None:
@@ -153,6 +154,25 @@ class PasswordResetRequestThrottle:
                     detail="Too many requests. Please wait before trying again.",
                 )
             self._by_ip.add(ip, now, self.WINDOW)
+
+    async def check_resend_cooldown(self, email: str) -> None:
+        """Enforces a per-email resend cooldown uniformly to prevent rapid OTP spam and enumeration."""
+        cooldown = settings.PASSWORD_RESET_OTP_COOLDOWN_SECONDS
+        if cooldown <= 0:
+            return
+        key = _email_key(email)
+        now = time.time()
+        async with self._lock:
+            last = self._last_otp_by_email.get(key)
+            if last is not None:
+                elapsed = now - last
+                if elapsed < cooldown:
+                    remaining = max(1, int(cooldown - elapsed))
+                    raise HTTPException(
+                        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                        detail=f"Please wait {remaining} seconds before requesting another verification code.",
+                    )
+            self._last_otp_by_email[key] = now
 
     async def allow_email(self, email: str) -> bool:
         """Counts one request for this email; False once the hourly allowance is used (caller stays silent)."""
@@ -168,6 +188,7 @@ class PasswordResetRequestThrottle:
         async with self._lock:
             self._by_email.clear()
             self._by_ip.clear()
+            self._last_otp_by_email.clear()
 
 
 login_failure_throttle = LoginFailureThrottle()

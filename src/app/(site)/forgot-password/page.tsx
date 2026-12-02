@@ -169,13 +169,18 @@ function ForgotPasswordForm() {
     try {
       const res = await api<{
         success: boolean;
-        data: { reset_token: string; message: string };
+        reset_token: string;
+        message: string;
       }>("/auth/password/otp/verify", {
         method: "POST",
         body: { email: email.trim().toLowerCase(), otp: cleanOtp },
       });
 
-      setResetToken(res.data.reset_token);
+      if (!res?.reset_token) {
+        setError("Verification succeeded but no reset session was returned. Please request a new code.");
+        return;
+      }
+      setResetToken(res.reset_token);
       setStep("RESET_PASSWORD");
     } catch (err: unknown) {
       if (err instanceof ApiError) {
@@ -213,15 +218,15 @@ function ForgotPasswordForm() {
     setBusy(true);
     try {
       const res = await api<{
-        success: boolean;
-        data: { account_type: string; login_path: string };
+        account_type: string;
+        login_path: string;
       }>("/auth/password/otp/reset", {
         method: "POST",
         body: { reset_token: resetToken, new_password: newPassword },
       });
 
-      if (res.data?.login_path) {
-        setResolvedLoginPath(res.data.login_path);
+      if (res?.login_path) {
+        setResolvedLoginPath(res.login_path);
       }
       setStep("SUCCESS");
     } catch (err: unknown) {
