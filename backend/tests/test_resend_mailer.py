@@ -88,7 +88,7 @@ async def test_resend_send_email_success_and_error_logging(monkeypatch, caplog):
     url, headers, payload = captured[0]
     assert url == "https://api.resend.com/emails"
     assert headers["authorization"] == "Bearer re_secret_api_key_value"
-    assert payload["from"] == "info@edenbounty.org"
+    assert payload["from"] == "EDEN BOUNTY <info@edenbounty.org>"
     assert payload["to"] == ["investor@example.com"]
     assert "654321" in payload["text"]
     assert "re_secret_api_key_value" not in caplog.text
@@ -153,7 +153,7 @@ async def test_resend_otp_and_admin_reset_link_workflows(db_session, async_clien
     otp_ok = await async_client.post("/api/v1/auth/password/otp/request", json={"email": email}, headers=ORIGIN)
     assert otp_ok.status_code == 202
     assert len(sent_payloads) == 1
-    assert sent_payloads[0]["from"] == "info@edenbounty.org"
+    assert sent_payloads[0]["from"] == "EDEN BOUNTY <info@edenbounty.org>"
     assert sent_payloads[0]["to"] == [email]
 
     # 2. Forgot-password OTP fails closed (503) & invalidates OTP when Resend fails

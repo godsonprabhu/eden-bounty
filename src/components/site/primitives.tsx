@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -11,12 +12,15 @@ export { Reveal };
 
 export function BrandMark({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 32 32" className={cn("h-8 w-8 shrink-0", className)} aria-hidden="true">
-      <circle cx="16" cy="16" r="15" fill="none" stroke="currentColor" strokeOpacity="0.35" />
-      <path d="M5 18.5c3.6 0 3.6-1.6 7.2-1.6s3.6 1.6 7.2 1.6 3.6-1.6 7.6-1.6" fill="none" stroke="var(--eb-brand)" strokeWidth="1.4" strokeLinecap="round" />
-      <path d="M9 14.2h12.5l2.5-2.4H11.5z" fill="currentColor" />
-      <path d="M12 11.6V8.4h3.2v3.2" fill="none" stroke="currentColor" strokeWidth="1.2" />
-    </svg>
+    <Image
+      src="/images/eden-bounty-logo.webp"
+      alt=""
+      aria-hidden="true"
+      width={700}
+      height={800}
+      priority
+      className={cn("h-8 w-8 shrink-0 select-none object-contain", className)}
+    />
   );
 }
 

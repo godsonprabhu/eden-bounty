@@ -33,6 +33,13 @@ def _sender_address() -> str:
     return (settings.EMAIL_FROM or settings.SMTP_USER or "info@edenbounty.org").strip()
 
 
+def _formatted_sender() -> str:
+    addr = _sender_address()
+    if not addr or "<" in addr:
+        return addr
+    return f"EDEN BOUNTY <{addr}>"
+
+
 def email_delivery_available() -> bool:
     if _active_provider() == "resend":
         return bool((settings.RESEND_API_KEY or "").strip() and _sender_address())
@@ -55,7 +62,7 @@ def _send_blocking(message: EmailMessage) -> None:
 async def _send_via_resend(to: str, subject: str, body: str) -> bool:
     """Sends a transactional email via Resend HTTPS API (port 443). Never logs secrets or body."""
     api_key = (settings.RESEND_API_KEY or "").strip()
-    sender = _sender_address()
+    sender = _formatted_sender()
     if not api_key or not sender:
         return False
 
@@ -94,7 +101,7 @@ async def send_email(to: str, subject: str, body: str) -> bool:
         return await _send_via_resend(to, subject, body)
 
     message = EmailMessage()
-    message["From"] = _sender_address()
+    message["From"] = _formatted_sender()
     message["To"] = to
     message["Subject"] = subject
     message.set_content(body)
