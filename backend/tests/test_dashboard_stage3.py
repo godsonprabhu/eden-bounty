@@ -171,8 +171,8 @@ async def test_01_dashboard_metrics_accuracy(
     sum_statuses = sum(data["by_status"].values())
     assert sum_statuses == data["total_enquiries"]
 
-    # 4. Division distribution contains all 9 canonical divisions
-    assert len(data["by_division"]) == 9
+    # 4. Division distribution contains all 10 seeded divisions
+    assert len(data["by_division"]) == 10
     sum_divisions = sum(div["count"] for div in data["by_division"])
     assert sum_divisions == data["total_enquiries"]
 
@@ -208,7 +208,7 @@ async def test_02_dashboard_empty_database(
     assert data["today_count"] == 0
     for st in VALID_STATUSES:
         assert data["by_status"][st] == 0
-    assert len(data["by_division"]) == 9
+    assert len(data["by_division"]) == 10
     for div in data["by_division"]:
         assert div["count"] == 0
 

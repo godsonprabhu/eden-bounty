@@ -149,10 +149,11 @@ export function EnquiryFiltersBar({
             className="w-full pl-8 pr-8 py-2 rounded-[2px] text-xs font-body border border-line-strong bg-panel-2 text-ink focus:outline-none focus:ring-1 focus:ring-brand focus:border-brand transition-colors cursor-pointer appearance-none"
           >
             <option value="">All Commercial Services ({allDivisions.length})</option>
-            {/* Includes inactive divisions so historical enquiries stay filterable. */}
+            {/* Includes inactive and contact-intake divisions so all enquiries stay filterable. */}
             {allDivisions.map((div) => (
               <option key={div.id} value={div.id}>
-                {div.name} ({div.code}){div.active === false ? " — inactive" : ""}
+                {div.name} ({div.code})
+                {div.id === "general-contact" ? " — contact desk" : div.active === false ? " — inactive" : ""}
               </option>
             ))}
           </select>

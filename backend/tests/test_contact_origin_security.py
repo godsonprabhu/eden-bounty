@@ -9,8 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.rate_limit import public_rate_limiter
 from app.core.security import generate_csrf_token, generate_session_token, hash_password, hash_session_token
-from app.db.seeds import seed_roles
+from app.db.seeds import seed_divisions, seed_roles
 from app.models.admin import AdminRole, AdminSession, AdminUser, AdminUserRole
+from app.models.enquiry import Enquiry
 
 CONTACT_PAYLOAD = {
     "first_name": "Ahmad",
@@ -23,10 +24,15 @@ CONTACT_PAYLOAD = {
 
 
 @pytest.fixture(autouse=True)
-async def _reset_rate_limiter():
+async def _reset_rate_limiter_and_seed(db_session: AsyncSession):
     await public_rate_limiter.reset()
+    await seed_divisions(db_session)
+    await db_session.execute(delete(Enquiry))
+    await db_session.commit()
     yield
     await public_rate_limiter.reset()
+    await db_session.execute(delete(Enquiry))
+    await db_session.commit()
 
 
 @pytest.mark.asyncio

@@ -254,9 +254,9 @@ async def test_03_dashboard_overview_metrics(
     assert by_status["DECLINED"] == 0
     assert by_status["ARCHIVED"] == 0
 
-    # Verify all 9 canonical commercial divisions are listed
+    # Verify all 10 seeded divisions are listed (9 commercial + general-contact)
     by_div = body["by_division"]
-    assert len(by_div) == 9
+    assert len(by_div) == 10
     div_map = {d["division_id"]: d["count"] for d in by_div}
     assert div_map["petroleum-products"] == 2
     assert div_map["furnace-oil"] == 1
@@ -447,7 +447,7 @@ async def test_06b_historical_enquiry_on_withdrawn_division_still_resolves(
     res = await async_client.get("/api/v1/admin/dashboard/overview", cookies=cookies)
     assert res.status_code == status.HTTP_200_OK
     by_div = {d["division_id"]: d["count"] for d in res.json()["data"]["by_division"]}
-    assert len(by_div) == 9
+    assert len(by_div) == 10
     assert by_div[division_id] == 1
 
 

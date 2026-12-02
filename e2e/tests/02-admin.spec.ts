@@ -96,3 +96,49 @@ test("admin order management and audit screens are protected until sign-in", asy
   await expect(page.getByRole("heading", { name: "Orders" })).toBeVisible();
   await expect(page.getByText("EB-ORDER-PW-FIXTURE-0001")).toBeVisible();
 });
+
+test("guest contact form submission persists and appears in Admin Commercial Enquiries Repository", async ({ page }) => {
+  test.setTimeout(60_000);
+  const uniqueEmail = `guest-contact-${Date.now()}@example.com`;
+  const company = `Contact Verification Corp ${Date.now()}`;
+  const comments = "Guest contact persistence verification message for Admin Enquiries Repository.";
+
+  await page.goto("/contact");
+  await page.locator('input[name="firstName"]').fill("Liyana");
+  await page.locator('input[name="lastName"]').fill("Haris");
+  await page.locator('input[name="email"]').fill(uniqueEmail);
+  await page.locator('input[name="company"]').fill(company);
+  await page.locator('input[name="country"]').fill("Malaysia");
+  await page.locator('textarea[name="comments"]').fill(comments);
+
+  const submitted = page.waitForResponse((response) =>
+    response.url().includes("/api/v1/public/contact") && response.request().method() === "POST",
+  );
+  await page.getByRole("button", { name: /Send Message/ }).click();
+  const response = await submitted;
+  expect(response.status()).toBe(201);
+  const ref = (await response.json()).data.reference_number as string;
+  expect(ref).toMatch(/^EB-CON-\d{8}-[0-9A-F]{12}$/);
+
+  const confirmation = page.getByRole("region", { name: "Contact submission confirmation" });
+  await expect(confirmation).toBeVisible();
+  await expect(confirmation).toContainText(ref);
+
+  await loginAdmin(page);
+  await page.goto("/admin/enquiries");
+  await expect(page.getByRole("heading", { name: "Commercial Enquiries Repository" })).toBeVisible();
+
+  await page.getByLabel("Search enquiries").fill(ref);
+  const matchingRow = page.getByRole("row", { name: new RegExp(ref) });
+  await expect(matchingRow).toBeVisible();
+  await expect(matchingRow).toContainText(company);
+  await expect(matchingRow).toContainText("General Contact");
+
+  await Promise.all([
+    page.waitForURL(/\/admin\/enquiries\/[^/]+$/),
+    matchingRow.getByRole("link").click(),
+  ]);
+  await expect(page.getByText("Liyana Haris").first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(uniqueEmail).first()).toBeVisible();
+  await expect(page.getByText(comments).first()).toBeVisible();
+});

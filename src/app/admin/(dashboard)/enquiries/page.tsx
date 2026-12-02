@@ -77,11 +77,13 @@ export default function AdminEnquiriesPage() {
       if (order !== "desc") params.set("sort_order", order);
 
       const qs = params.toString();
+      const currentQs = searchParams.toString();
+      if (qs === currentQs) return;
       startTransition(() => {
         router.replace(`/admin/enquiries${qs ? `?${qs}` : ""}`, { scroll: false });
       });
     },
-    [router]
+    [router, searchParams]
   );
 
   // Load active administrators for filter dropdown

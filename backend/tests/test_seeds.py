@@ -13,11 +13,11 @@ async def test_all_division_records_seeded(db_session: AsyncSession):
     """Verify that every canonical division record (active and inactive) exists."""
     result = await db_session.execute(select(Division).order_by(Division.code))
     divisions = result.scalars().all()
-    # 9 canonical divisions (8 active + 1 inactive historical lubricants; duplicate building-promotions removed)
-    assert len(divisions) == 9
+    # 10 seeded divisions (6 active commercial + 3 inactive historical + 1 inactive general-contact intake)
+    assert len(divisions) == 10
 
     division_codes = [d.code for d in divisions]
-    expected_codes = ["EB-DIV-01", "EB-DIV-02", "EB-DIV-03", "EB-DIV-05", "EB-DIV-06", "EB-DIV-07", "EB-DIV-08", "EB-DIV-09", "EB-DIV-10"]
+    expected_codes = ["EB-DIV-01", "EB-DIV-02", "EB-DIV-03", "EB-DIV-05", "EB-DIV-06", "EB-DIV-07", "EB-DIV-08", "EB-DIV-09", "EB-DIV-10", "EB-DIV-11"]
     assert division_codes == expected_codes
 
 
@@ -44,12 +44,14 @@ async def test_withdrawn_divisions_are_inactive_not_deleted(db_session: AsyncSes
     by_id = {d.id: d for d in result.scalars().all()}
 
     inactive_ids = {d_id for d_id, d in by_id.items() if not d.is_active}
-    assert inactive_ids == {"lubricants", "shisha-tobacco-trading", "axe-oil"}
+    assert inactive_ids == {"lubricants", "shisha-tobacco-trading", "axe-oil", "general-contact"}
 
-    # Codes are preserved for the withdrawn records
+    # Codes are preserved for the withdrawn records and General Contact intake
     assert by_id["lubricants"].code == "EB-DIV-08"
     assert by_id["shisha-tobacco-trading"].code == "EB-DIV-05"
     assert by_id["axe-oil"].code == "EB-DIV-06"
+    assert by_id["general-contact"].code == "EB-DIV-11"
+    assert by_id["general-contact"].name == "General Contact"
 
     # Construction absorbs building promotion; its ID and code are unchanged
     assert by_id["construction"].name == "Construction"
@@ -89,5 +91,5 @@ async def test_seed_idempotency(db_session: AsyncSession):
     div_count_2 = (await db_session.execute(select(func.count(Division.id)))).scalar()
     role_count_2 = (await db_session.execute(select(func.count(AdminRole.id)))).scalar()
 
-    assert div_count_1 == div_count_2 == 9
+    assert div_count_1 == div_count_2 == 10
     assert role_count_1 == role_count_2 == 2

@@ -69,7 +69,7 @@ export function DivisionDistributionCard({
                       {displayName}
                       {isInactive && (
                         <span className="ml-1.5 text-[9px] font-mono text-ink-subtle uppercase tracking-wider">
-                          (Historical)
+                          {div.division_id === "general-contact" ? "(Contact Desk)" : "(Historical)"}
                         </span>
                       )}
                     </span>

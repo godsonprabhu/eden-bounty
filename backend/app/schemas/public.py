@@ -22,6 +22,7 @@ from pydantic import (
     EmailStr,
     Field,
     field_validator,
+    model_validator,
 )
 
 SCRIPT_STYLE_REGEX = re.compile(r"(?is)<(script|style|iframe)[^>]*>.*?</\1>")
@@ -324,6 +325,23 @@ class ContactEnquiryRequest(BaseModel):
         max_length=255,
         description="Honeypot field for anti-bot filtering",
     )
+
+    @field_validator("first_name", "last_name", "company_name", "country", "comments", mode="before")
+    @classmethod
+    def sanitize_contact_strings(cls, v: Any) -> Any:
+        if isinstance(v, str):
+            cleaned = sanitize_text(v)
+            if not cleaned:
+                raise ValueError("Field cannot be empty or contain only whitespace/HTML.")
+            return cleaned
+        return v
+
+    @model_validator(mode="after")
+    def validate_combined_full_name_length(self) -> "ContactEnquiryRequest":
+        combined = f"{self.first_name} {self.last_name}".strip()
+        if len(combined) > 150:
+            raise ValueError("Combined first and last name must not exceed 150 characters.")
+        return self
 
 
 class ContactEnquiryData(BaseModel):

@@ -10,12 +10,14 @@ import asyncio
 import hashlib
 import json
 import secrets
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Any, Final
 
 from app.api.deps import get_db, validate_request_origin
 from app.core.config import settings
-from app.core.rate_limit import public_rate_limiter
+from app.core.rate_limit import SubmissionReservation, public_rate_limiter
 from app.core.security import hash_session_token
 from app.models.division import Division
 from app.models.enquiry import Enquiry
@@ -76,6 +78,17 @@ def generate_cryptographic_reference() -> str:
     date_str = datetime.now(UTC).strftime("%Y%m%d")
     suffix = secrets.token_hex(8).upper()
     return f"EB-RFQ-{date_str}-{suffix}"
+
+
+def generate_contact_reference() -> str:
+    """Generates a cryptographically secure corporate contact reference (EB-CON-YYYYMMDD-XXXXXXXXXXXX)."""
+    date_str = datetime.now(UTC).strftime("%Y%m%d")
+    suffix = secrets.token_hex(6).upper()
+    return f"EB-CON-{date_str}-{suffix}"
+
+
+GENERAL_CONTACT_DIVISION_ID: Final[str] = "general-contact"
+GENERAL_CONTACT_PRODUCT_FOCUS: Final[str] = "General Corporate Contact"
 
 
 def _normalize_optional(val: str | None) -> str | None:
@@ -380,6 +393,172 @@ def extract_sqlstate(exc: BaseException | None) -> str | None:
     return None
 
 
+@dataclass
+class _PersistenceOutcome:
+    """Tracks transaction persistence outcome across shielded commits and error recovery."""
+
+    persisted: bool = False
+    persistence_ambiguous: bool = False
+
+
+async def _finalize_reservation(
+    reservation: SubmissionReservation,
+    outcome: _PersistenceOutcome,
+) -> None:
+    """Commits or releases the rate-limit reservation according to the DB outcome."""
+    if outcome.persistence_ambiguous:
+        # Ambiguous database outcome: do NOT release reservation; holds admission quota safely
+        return
+    if outcome.persisted:
+        if not reservation.is_committed:
+            try:
+                await _shield_execute(reservation.commit())
+            except asyncio.CancelledError:
+                pass
+        return
+    if not reservation.is_released:
+        try:
+            await _shield_execute(reservation.release())
+        except asyncio.CancelledError:
+            pass
+
+
+async def _persist_enquiry_with_retry(
+    *,
+    db: AsyncSession,
+    reservation: SubmissionReservation,
+    outcome: _PersistenceOutcome,
+    ref_generator: Callable[[], str],
+    build_enquiry: Callable[[str], Enquiry],
+    idempotency_key: str | None = None,
+    req_hash: str | None = None,
+    max_retries: int = 5,
+) -> tuple[str, Enquiry | None]:
+    """Persists an Enquiry inside a PostgreSQL savepoint with shielded commit and retry."""
+    assigned_ref = ""
+
+    for attempt in range(max_retries):
+        candidate_ref = ref_generator()
+        await reservation.attach_reference(candidate_ref)
+        try:
+            async with db.begin_nested():  # SAVEPOINT in PostgreSQL
+                db.add(build_enquiry(candidate_ref))
+                await db.flush()
+
+            # Savepoint succeeded without collision.
+            # Commit root transaction shielded against request cancellation.
+            commit_task = asyncio.create_task(db.commit())
+            _ACTIVE_TASKS.add(commit_task)
+            commit_task.add_done_callback(_ACTIVE_TASKS.discard)
+
+            commit_cancelled = False
+            while not commit_task.done():
+                try:
+                    await asyncio.shield(commit_task)
+                except asyncio.CancelledError:
+                    commit_cancelled = True
+                except (
+                    SQLAlchemyError,
+                    OSError,
+                    ConnectionError,
+                    TimeoutError,
+                    RuntimeError,
+                ):
+                    break
+
+            if commit_task.cancelled():
+                # commit_task was cancelled directly: verify whether DB persisted
+                reconciled = await _reconcile_enquiry_persistence(db, candidate_ref)
+                if reconciled is True:
+                    outcome.persisted = True
+                    assigned_ref = candidate_ref
+                    raise asyncio.CancelledError()
+                if reconciled is False:
+                    outcome.persisted = False
+                    outcome.persistence_ambiguous = False
+                    raise asyncio.CancelledError()
+                outcome.persisted = False
+                outcome.persistence_ambiguous = True
+                raise asyncio.CancelledError()
+
+            commit_exc = commit_task.exception()
+            if commit_exc is None:
+                # Database commit succeeded definitively!
+                outcome.persisted = True
+                assigned_ref = candidate_ref
+                if commit_cancelled:
+                    raise asyncio.CancelledError()
+                break
+
+            # db.commit() raised an exception: do not assume rollback!
+            # Attempt active persistence reconciliation
+            reconciled = await _reconcile_enquiry_persistence(db, candidate_ref)
+            if reconciled is True:
+                # Confirmed persisted despite commit exception!
+                outcome.persisted = True
+                assigned_ref = candidate_ref
+                if commit_cancelled:
+                    raise asyncio.CancelledError()
+                break
+
+            # Row absent or DB unreachable:
+            # Determine whether PostgreSQL conclusively confirmed transaction termination
+            sqlstate = extract_sqlstate(commit_exc)
+            is_confirmed_abort = sqlstate in POSTGRES_CONFIRMED_ABORT_SQLSTATES
+
+            if is_confirmed_abort and reconciled is False:
+                # Conclusively confirmed rollback in PostgreSQL: safely release
+                outcome.persisted = False
+                outcome.persistence_ambiguous = False
+            else:
+                # Original transaction may still commit: hold as AMBIGUOUS!
+                outcome.persisted = False
+                outcome.persistence_ambiguous = True
+
+            if commit_cancelled:
+                raise asyncio.CancelledError()
+            raise commit_exc
+
+        except IntegrityError as exc:
+            err_str = str(exc).lower()
+
+            # If idempotency key collided under concurrent race condition:
+            if idempotency_key and "idempotency_key" in err_str:
+                race_stmt = select(Enquiry).where(
+                    Enquiry.idempotency_key == idempotency_key
+                )
+                existing_race = (await db.execute(race_stmt)).scalar_one_or_none()
+                if existing_race:
+                    if existing_race.request_payload_hash == req_hash:
+                        await reservation.release()
+                        return existing_race.reference_number, existing_race
+                    await reservation.release()
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail=f"Idempotency key '{idempotency_key}' has already been used with a different request payload.",
+                    ) from None
+
+            # If reference_number collided (1 in 1.84e19 chance), retry next candidate
+            if "reference_number" in err_str and attempt < max_retries - 1:
+                continue
+            if "reference_number" in err_str:
+                await reservation.release()
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail="Failed to generate a unique enquiry reference number after maximum retries.",
+                )
+            raise
+
+    if not assigned_ref:
+        await reservation.release()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to generate a unique enquiry reference number after maximum retries.",
+        )
+
+    return assigned_ref, None
+
+
 @router.post(
     "/rfq/enquire",
     response_model=EnquiryResponseEnvelope,
@@ -413,8 +592,7 @@ async def submit_rfq_enquiry(
     await public_rate_limiter.reconcile_pending_for_ip(client_ip, db)
     reservation = await public_rate_limiter.acquire_submission_slot(client_ip)
 
-    persisted = False
-    persistence_ambiguous = False
+    outcome = _PersistenceOutcome()
     try:
         # 2. Resolve and validate Idempotency Key immediately (before database access)
         idempotency_key = resolve_and_validate_idempotency_key(request, payload)
@@ -477,169 +655,57 @@ async def submit_rfq_enquiry(
                     detail=f"Idempotency key '{idempotency_key}' has already been used with a different request payload.",
                 )
 
-        # 5. Persist to PostgreSQL with bounded collision retry & savepoint isolation
+        # 6. Persist to PostgreSQL with bounded collision retry & savepoint isolation
         authenticated_customer = await get_optional_customer_user(request, db)
         authenticated_customer_id = authenticated_customer.id if authenticated_customer else None
-
         user_agent = request.headers.get("user-agent")
-        max_retries = 5
-        assigned_ref = ""
 
-        for attempt in range(max_retries):
-            candidate_ref = generate_cryptographic_reference()
-            await reservation.attach_reference(candidate_ref)
-            try:
-                async with db.begin_nested():  # SAVEPOINT in PostgreSQL
-                    enquiry = Enquiry(
-                        reference_number=candidate_ref,
-                        idempotency_key=idempotency_key,
-                        request_payload_hash=req_hash,
-                        full_name=payload.full_name,
-                        company_name=payload.company_name,
-                        business_email=normalized_email,
-                        contact_number=payload.contact_number,
-                        country=payload.country,
-                        initial_division_id=division.id,
-                        current_division_id=division.id,
-                        product_focus=payload.product_focus,
-                        quantity=payload.quantity,
-                        unit_of_measurement=payload.unit_of_measurement,
-                        specifications=payload.specifications,
-                        additional_notes=payload.additional_notes,
-                        preferred_incoterm=payload.preferred_incoterm,
-                        target_destination_port=payload.target_destination_port,
-                        status="NEW",
-                        customer_id=authenticated_customer_id,
-                        source_ip=client_ip,
-                        client_user_agent=user_agent,
-                    )
-                    db.add(enquiry)
-                    await db.flush()
-
-                # Savepoint succeeded without collision.
-                # Commit root transaction shielded against request cancellation.
-                commit_task = asyncio.create_task(db.commit())
-                _ACTIVE_TASKS.add(commit_task)
-                commit_task.add_done_callback(_ACTIVE_TASKS.discard)
-
-                commit_cancelled = False
-                while not commit_task.done():
-                    try:
-                        await asyncio.shield(commit_task)
-                    except asyncio.CancelledError:
-                        commit_cancelled = True
-                    except (
-                        SQLAlchemyError,
-                        OSError,
-                        ConnectionError,
-                        TimeoutError,
-                        RuntimeError,
-                    ):
-                        break
-
-                if commit_task.cancelled():
-                    # commit_task was cancelled directly: verify whether DB persisted
-                    reconciled = await _reconcile_enquiry_persistence(db, candidate_ref)
-                    if reconciled is True:
-                        persisted = True
-                        assigned_ref = candidate_ref
-                        raise asyncio.CancelledError()
-                    elif reconciled is False:
-                        persisted = False
-                        persistence_ambiguous = False
-                        raise asyncio.CancelledError()
-                    else:
-                        persisted = False
-                        persistence_ambiguous = True
-                        raise asyncio.CancelledError()
-
-                commit_exc = commit_task.exception()
-                if commit_exc is None:
-                    # Database commit succeeded definitively!
-                    persisted = True
-                    assigned_ref = candidate_ref
-                    if commit_cancelled:
-                        raise asyncio.CancelledError()
-                    break
-
-                # db.commit() raised an exception: do not assume rollback!
-                # Attempt active persistence reconciliation
-                reconciled = await _reconcile_enquiry_persistence(db, candidate_ref)
-                if reconciled is True:
-                    # Confirmed persisted despite commit exception!
-                    persisted = True
-                    assigned_ref = candidate_ref
-                    if commit_cancelled:
-                        raise asyncio.CancelledError()
-                    break
-                else:
-                    # Row absent or DB unreachable:
-                    # Determine whether PostgreSQL conclusively confirmed transaction termination
-                    is_confirmed_abort = False
-                    if commit_exc is not None:
-                        sqlstate = extract_sqlstate(commit_exc)
-                        if sqlstate in POSTGRES_CONFIRMED_ABORT_SQLSTATES:
-                            is_confirmed_abort = True
-
-                    if is_confirmed_abort and reconciled is False:
-                        # Conclusively confirmed rollback in PostgreSQL: safely release
-                        persisted = False
-                        persistence_ambiguous = False
-                        if commit_cancelled:
-                            raise asyncio.CancelledError()
-                        raise commit_exc
-                    else:
-                        # Original transaction may still commit: hold as AMBIGUOUS!
-                        persisted = False
-                        persistence_ambiguous = True
-                        if commit_cancelled:
-                            raise asyncio.CancelledError()
-                        raise commit_exc
-            except IntegrityError as exc:
-                err_str = str(exc).lower()
-
-                # If idempotency key collided under concurrent race condition:
-                if idempotency_key and "idempotency_key" in err_str:
-                    race_stmt = select(Enquiry).where(
-                        Enquiry.idempotency_key == idempotency_key
-                    )
-                    existing_race = (await db.execute(race_stmt)).scalar_one_or_none()
-                    if existing_race:
-                        if existing_race.request_payload_hash == req_hash:
-                            await reservation.release()
-                            return EnquiryResponseEnvelope(
-                                success=True,
-                                data=EnquiryResponseData(
-                                    reference_number=existing_race.reference_number,
-                                    status=existing_race.status,
-                                    message=f"Enquiry received and registered successfully. Reference {existing_race.reference_number}.",
-                                ),
-                            )
-                        await reservation.release()
-                        raise HTTPException(
-                            status_code=status.HTTP_409_CONFLICT,
-                            detail=f"Idempotency key '{idempotency_key}' has already been used with a different request payload.",
-                        ) from None
-
-                # If reference_number collided (1 in 1.84e19 chance), retry next candidate
-                if "reference_number" in err_str and attempt < max_retries - 1:
-                    continue
-                if "reference_number" in err_str:
-                    await reservation.release()
-                    raise HTTPException(
-                        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                        detail="Failed to generate a unique enquiry reference number after maximum retries.",
-                    )
-                raise
-
-        if not assigned_ref:
-            await reservation.release()
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Failed to generate a unique enquiry reference number after maximum retries.",
+        def build_rfq_enquiry(candidate_ref: str) -> Enquiry:
+            return Enquiry(
+                reference_number=candidate_ref,
+                idempotency_key=idempotency_key,
+                request_payload_hash=req_hash,
+                full_name=payload.full_name,
+                company_name=payload.company_name,
+                business_email=normalized_email,
+                contact_number=payload.contact_number,
+                country=payload.country,
+                initial_division_id=division.id,
+                current_division_id=division.id,
+                product_focus=payload.product_focus,
+                quantity=payload.quantity,
+                unit_of_measurement=payload.unit_of_measurement,
+                specifications=payload.specifications,
+                additional_notes=payload.additional_notes,
+                preferred_incoterm=payload.preferred_incoterm,
+                target_destination_port=payload.target_destination_port,
+                status="NEW",
+                customer_id=authenticated_customer_id,
+                source_ip=client_ip,
+                client_user_agent=user_agent,
             )
 
-        # 6. Commit submission reservation quota
+        assigned_ref, existing_race = await _persist_enquiry_with_retry(
+            db=db,
+            reservation=reservation,
+            outcome=outcome,
+            ref_generator=generate_cryptographic_reference,
+            build_enquiry=build_rfq_enquiry,
+            idempotency_key=idempotency_key,
+            req_hash=req_hash,
+        )
+
+        if existing_race is not None:
+            return EnquiryResponseEnvelope(
+                success=True,
+                data=EnquiryResponseData(
+                    reference_number=existing_race.reference_number,
+                    status=existing_race.status,
+                    message=f"Enquiry received and registered successfully. Reference {existing_race.reference_number}.",
+                ),
+            )
+
+        # 7. Commit submission reservation quota
         await _shield_execute(reservation.commit())
 
         return EnquiryResponseEnvelope(
@@ -652,21 +718,7 @@ async def submit_rfq_enquiry(
         )
 
     finally:
-        if persistence_ambiguous:
-            # Ambiguous database outcome: do NOT release reservation; holds admission quota safely
-            pass
-        elif persisted:
-            if not reservation.is_committed:
-                try:
-                    await _shield_execute(reservation.commit())
-                except asyncio.CancelledError:
-                    pass
-        else:
-            if not reservation.is_released:
-                try:
-                    await _shield_execute(reservation.release())
-                except asyncio.CancelledError:
-                    pass
+        await _finalize_reservation(reservation, outcome)
 
 
 @router.post(
@@ -679,33 +731,85 @@ async def submit_rfq_enquiry(
 async def submit_general_contact(
     request: Request,
     payload: ContactEnquiryRequest,
+    db: Annotated[AsyncSession, Depends(get_db)],
 ) -> ContactEnquiryEnvelope:
-    """Ingests general corporate contact inquiries submitted via the Contact Us page."""
-    # 1. Rate Limiting Check
-    await public_rate_limiter.check_request_rate_limit(request)
+    """Ingests and persists general corporate contact inquiries submitted via the Contact Us page."""
+    # 1. Rate Limiting Check & Atomic Submission Slot Reservation
+    client_ip = await public_rate_limiter.check_request_rate_limit(request)
+    await public_rate_limiter.reconcile_pending_for_ip(client_ip, db)
+    reservation = await public_rate_limiter.acquire_submission_slot(client_ip)
 
-    # 2. Honeypot Anti-Bot Inspection
-    if payload.website_url_hp and payload.website_url_hp.strip():
-        fake_ref = f"EB-CON-{datetime.now(UTC).strftime('%Y%m%d')}-{secrets.token_hex(6).upper()}"
+    outcome = _PersistenceOutcome()
+    try:
+        # 2. Honeypot Anti-Bot Inspection
+        if payload.website_url_hp and payload.website_url_hp.strip():
+            await reservation.release()
+            fake_ref = generate_contact_reference()
+            return ContactEnquiryEnvelope(
+                success=True,
+                data=ContactEnquiryData(
+                    reference_number=fake_ref,
+                    status="RECEIVED",
+                    message="Your corporate inquiry has been registered. Our desk will contact you shortly.",
+                    recipient="info@edenbounty.org",
+                ),
+            )
+
+        # 3. Verify dedicated General Contact division exists in master records
+        div_stmt = select(Division).where(Division.id == GENERAL_CONTACT_DIVISION_ID)
+        division = (await db.execute(div_stmt)).scalar_one_or_none()
+        if not division:
+            await reservation.release()
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="General contact intake division is not configured.",
+            )
+
+        # 4. Persist to PostgreSQL before returning reference number
+        authenticated_customer = await get_optional_customer_user(request, db)
+        authenticated_customer_id = authenticated_customer.id if authenticated_customer else None
+        normalized_email = str(payload.email).strip().lower()
+        full_name = f"{payload.first_name} {payload.last_name}".strip()
+        user_agent = request.headers.get("user-agent")
+
+        def build_contact_enquiry(candidate_ref: str) -> Enquiry:
+            return Enquiry(
+                reference_number=candidate_ref,
+                full_name=full_name,
+                company_name=payload.company_name,
+                business_email=normalized_email,
+                contact_number=None,
+                country=payload.country,
+                initial_division_id=division.id,
+                current_division_id=division.id,
+                product_focus=GENERAL_CONTACT_PRODUCT_FOCUS,
+                additional_notes=payload.comments,
+                status="NEW",
+                customer_id=authenticated_customer_id,
+                source_ip=client_ip,
+                client_user_agent=user_agent,
+            )
+
+        assigned_ref, _ = await _persist_enquiry_with_retry(
+            db=db,
+            reservation=reservation,
+            outcome=outcome,
+            ref_generator=generate_contact_reference,
+            build_enquiry=build_contact_enquiry,
+        )
+
+        # 5. Commit submission reservation quota only after DB commit succeeded
+        await _shield_execute(reservation.commit())
+
         return ContactEnquiryEnvelope(
             success=True,
             data=ContactEnquiryData(
-                reference_number=fake_ref,
+                reference_number=assigned_ref,
                 status="RECEIVED",
                 message="Your corporate inquiry has been registered. Our desk will contact you shortly.",
                 recipient="info@edenbounty.org",
             ),
         )
 
-    # 3. Cryptographically secure contact reference (EB-CON-YYYYMMDD-XXXXXXXXXXXX)
-    ref = f"EB-CON-{datetime.now(UTC).strftime('%Y%m%d')}-{secrets.token_hex(6).upper()}"
-
-    return ContactEnquiryEnvelope(
-        success=True,
-        data=ContactEnquiryData(
-            reference_number=ref,
-            status="RECEIVED",
-            message="Your corporate inquiry has been registered. Our desk will contact you shortly.",
-            recipient="info@edenbounty.org",
-        ),
-    )
+    finally:
+        await _finalize_reservation(reservation, outcome)

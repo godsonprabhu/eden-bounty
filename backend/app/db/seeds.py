@@ -113,6 +113,18 @@ DIVISIONS_SEED_DATA: list[dict[str, Any]] = [
             "aircraft fleet, or provide flight or spraying services."
         ),
     },
+    {
+        "id": "general-contact",
+        "code": "EB-DIV-11",
+        "name": "General Contact",
+        "sector": "Corporate Desk",
+        "accent_color": "#64748B",
+        # Kept inactive so it never appears in public commercial service/RFQ selectors,
+        # while satisfying Enquiry division foreign keys for /api/v1/public/contact.
+        "is_active": False,
+        "manufacturer_attribution": None,
+        "disclaimer": None,
+    },
 ]
 
 # Strictly two administrative roles for the initial release

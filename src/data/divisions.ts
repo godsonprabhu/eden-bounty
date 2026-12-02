@@ -477,6 +477,19 @@ export const allDivisions: DivisionItem[] = [
       "Construction site progression monitoring and infrastructure inspection",
     ],
   },
+  {
+    id: "general-contact",
+    code: "EB-DIV-11",
+    name: "General Contact",
+    // Non-commercial intake channel for Contact Us submissions; kept out of public service/RFQ selectors.
+    active: false,
+    sector: "Corporate Desk",
+    accentColor: "#64748B",
+    image: "/images/contact/port-cargo-ship-bg.jpg",
+    description: "General corporate contact enquiries submitted via the Contact Us page.",
+    scopeFocus: "Corporate liaison and general business enquiries.",
+    href: "/contact",
+  },
 ];
 
 /** Divisions currently offered on the public site and in the RFQ form. */
