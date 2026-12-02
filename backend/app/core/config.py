@@ -336,7 +336,19 @@ class Settings(BaseSettings):
         description="Maximum request payload size in bytes for public endpoints",
     )
 
-    # SMTP Transport Configuration (Phase C13.5 — Notification System)
+    # Transactional Email Transport Configuration (Resend HTTPS API or SMTP fallback)
+    EMAIL_PROVIDER: str = Field(
+        default="smtp",
+        description="Transactional email provider: 'resend' (HTTPS API over port 443) or 'smtp'",
+    )
+    EMAIL_FROM: str = Field(
+        default="info@edenbounty.org",
+        description="Verified sender email address for transactional emails",
+    )
+    RESEND_API_KEY: str = Field(
+        default="",
+        description="Resend API key for HTTPS transactional email delivery (EMAIL_PROVIDER=resend)",
+    )
     SMTP_HOST: str = Field(
         default="smtp.hostinger.com",
         description="Hostinger SMTP relay hostname",
@@ -395,20 +407,34 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def guard_smtp_configuration(self) -> "Settings":
-        """Enforces that live SMTP dispatch cannot be enabled outside verified production.
+        """Enforces that live email dispatch cannot be enabled outside verified production.
 
         In local development, automated test environments, or any unrecognized/unidentifiable
-        environment, SMTP_ENABLED is strictly and unconditionally forced to False even if
-        SMTP_ENABLED=true is supplied via an environment variable or configuration parameter.
-        In verified production environments, enabling SMTP requires non-empty credentials
-        (SMTP_USER, SMTP_PASSWORD).
+        environment, SMTP_ENABLED is forced to False and RESEND_API_KEY is cleared so tests
+        and local runs never send live transactional email.
+        In verified production environments, validates credentials for the active EMAIL_PROVIDER.
         """
-        # Fail safely: if live SMTP is requested outside verified production, force it to False
-        if self.SMTP_ENABLED and not self.is_production:
-            self.SMTP_ENABLED = False
+        provider = (self.EMAIL_PROVIDER or "smtp").strip().lower()
+        if provider not in {"resend", "smtp"}:
+            raise ValueError(f"Unsupported EMAIL_PROVIDER {self.EMAIL_PROVIDER!r}; expected 'resend' or 'smtp'.")
+        self.EMAIL_PROVIDER = provider
 
-        # In verified production with SMTP explicitly enabled, validate required credentials
-        if self.SMTP_ENABLED and self.is_production:
+        # Fail safely: never dispatch live email outside verified production
+        if not self.is_production:
+            self.SMTP_ENABLED = False
+            self.RESEND_API_KEY = ""
+            return self
+
+        if provider == "resend":
+            if not (self.RESEND_API_KEY or "").strip():
+                raise ValueError(
+                    "RESEND_API_KEY must be configured when EMAIL_PROVIDER='resend' in production."
+                )
+            if not (self.EMAIL_FROM or "").strip():
+                raise ValueError(
+                    "EMAIL_FROM must be configured when EMAIL_PROVIDER='resend' in production."
+                )
+        elif self.SMTP_ENABLED:
             user_clean = (self.SMTP_USER or "").strip()
             password_clean = (self.SMTP_PASSWORD or "").strip()
             if not user_clean or not password_clean:
