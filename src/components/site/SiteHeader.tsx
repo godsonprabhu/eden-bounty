@@ -51,24 +51,32 @@ function MegaPanel({ item, panelId, onNavigate }: { item: NavMenuItem; panelId: 
       {/* Keyed by item: moving between menus swaps the content with a quick fade while the panel stays open. */}
       <div
         key={item.title}
-        className="eb-fade-in mx-auto grid w-full max-w-[1380px] gap-10 px-4 py-10 sm:px-8 lg:px-12 xl:grid-cols-12"
+        className={cn(
+          "eb-fade-in mx-auto w-full px-4 py-10 sm:px-8 lg:px-12",
+          item.hideIntro ? "max-w-[1040px]" : "grid max-w-[1380px] gap-10 xl:grid-cols-12"
+        )}
       >
-        <div className="xl:col-span-3">
-          <p className="eb-eyebrow">
-            <span className="text-brand">{item.index}</span> — {item.title}
-          </p>
-          <p className="mt-5 text-sm leading-relaxed text-ink-muted">{item.intro}</p>
-          <Link
-            href={item.href}
-            onClick={onNavigate}
-            className="group mt-6 inline-flex min-h-11 items-center gap-2 font-mono text-[0.68rem] uppercase tracking-[0.2em] text-ink underline decoration-brand underline-offset-8 hover:text-brand"
-          >
-            Go to {item.title}
-            <ArrowRight className="h-3.5 w-3.5 transition-transform duration-300 group-hover:translate-x-1" aria-hidden="true" />
-          </Link>
-        </div>
+        {!item.hideIntro && (
+          <div className="xl:col-span-3">
+            <p className="eb-eyebrow">
+              <span className="text-brand">{item.index}</span> — {item.title}
+            </p>
+            <p className="mt-5 text-sm leading-relaxed text-ink-muted">{item.intro}</p>
+            <Link
+              href={item.href}
+              onClick={onNavigate}
+              className="group mt-6 inline-flex min-h-11 items-center gap-2 font-mono text-[0.68rem] uppercase tracking-[0.2em] text-ink underline decoration-brand underline-offset-8 hover:text-brand"
+            >
+              Go to {item.title}
+              <ArrowRight className="h-3.5 w-3.5 transition-transform duration-300 group-hover:translate-x-1" aria-hidden="true" />
+            </Link>
+          </div>
+        )}
         <div
-          className="grid gap-x-8 gap-y-8 border-line xl:col-span-9 xl:border-l xl:pl-10"
+          className={cn(
+            "grid gap-x-10 gap-y-8 border-line",
+            !item.hideIntro && "xl:col-span-9 xl:border-l xl:pl-10"
+          )}
           style={{ gridTemplateColumns: `repeat(${item.columns?.length ?? 1}, minmax(0, 1fr))` }}
         >
           {item.columns?.map((col, ci) => (
@@ -94,6 +102,18 @@ function MegaPanel({ item, panelId, onNavigate }: { item: NavMenuItem; panelId: 
             </div>
           ))}
         </div>
+        {item.cta && (
+          <div className={cn("mt-8 flex justify-end border-t border-line pt-6", !item.hideIntro && "xl:col-span-12")}>
+            <Link
+              href={item.cta.href}
+              onClick={onNavigate}
+              className="group inline-flex h-11 items-center gap-2 bg-brand px-6 font-mono text-[0.7rem] font-semibold uppercase tracking-[0.2em] text-brand-ink shadow-[0_10px_40px_-14px_var(--eb-glow)] transition-colors duration-300 hover:bg-brand-hover"
+            >
+              {item.cta.label}
+              <ArrowUpRight className="h-3.5 w-3.5 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" aria-hidden="true" />
+            </Link>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -364,6 +384,18 @@ export function SiteHeader() {
                             </li>
                           ))}
                       </ul>
+                      {item.cta && (
+                        <div className="pb-5 pl-8 pt-1">
+                          <Link
+                            href={item.cta.href}
+                            onClick={() => setOpen(false)}
+                            className="inline-flex min-h-11 items-center gap-2 bg-brand px-5 font-mono text-xs font-semibold uppercase tracking-[0.2em] text-brand-ink transition-colors hover:bg-brand-hover"
+                          >
+                            {item.cta.label}
+                            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                          </Link>
+                        </div>
+                      )}
                     </div>
                   )}
                 </li>

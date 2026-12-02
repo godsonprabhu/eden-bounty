@@ -19,6 +19,10 @@ export interface NavMenuItem {
   index: string;
   /** Short line shown on the left of the mega-menu panel. */
   intro?: string;
+  /** Omit the left intro column and render columns in an equal-width grid. */
+  hideIntro?: boolean;
+  /** Optional CTA button rendered below the mega-menu columns. */
+  cta?: { label: string; href: string };
   /** Items without columns are plain links (no dropdown panel). */
   columns?: NavColumn[];
 }
@@ -88,16 +92,9 @@ export const SITE_MENU: NavMenuItem[] = [
     title: "Investors",
     href: "/investors/login",
     index: "03",
-    intro: "Confirmed corporate disclosures and secure reporting dashboard for verified stakeholders.",
+    hideIntro: true,
+    cta: { label: "INVESTOR LOGIN", href: "/investors/login" },
     columns: [
-      {
-        heading: "Investor relations",
-        links: [
-          { title: "Investor Overview", href: "/investors/login", description: "Corporate identity and key facts (Sign in required)" },
-          { title: "Portal Showcase (10 Modules)", href: "/investors/login", description: "Secured reporting modules overview" },
-          { title: "Investor Login", href: "/investors/login", description: "Secure access to your investor dashboard" },
-        ],
-      },
       {
         heading: "Financial disclosures",
         links: [
