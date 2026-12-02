@@ -224,7 +224,7 @@ export function InvestorAlertsView() {
                   onChange={() => togglePub("annual_report")}
                   className="rounded border-line-strong text-brand focus:ring-brand"
                 />
-                <span className="font-medium">Annual Report (Form 56-1)</span>
+                <span className="font-medium">Annual Report</span>
               </label>
 
               <label className="flex items-center gap-2.5 rounded border border-line bg-panel p-3 text-xs text-ink cursor-pointer hover:border-brand/50">

@@ -31,3 +31,45 @@ test("investor document library renders its permitted documents", async ({ page 
   await expect(page.getByText("Synthetic investor A report").first()).toBeVisible();
   await expect(page.getByText("Synthetic investor B private report")).toHaveCount(0);
 });
+
+test("investor portal modules render only real backend data, show clean empty states, and surface API errors without fallback mock figures", async ({ page }) => {
+  test.setTimeout(90_000);
+  await loginInvestor(page);
+
+  const sections = [
+    "highlights",
+    "statements",
+    "reports",
+    "kit",
+    "announcements",
+    "presentations",
+    "meetings",
+    "dividends",
+    "calendar",
+    "alerts",
+  ];
+
+  // Verify frontend renders clean empty states with zero hardcoded fallback figures when backend returns no records
+  await page.route("**/api/v1/investor/content*", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: [] }) })
+  );
+
+  for (const section of sections) {
+    await page.goto(`/investors/portal?section=${section}`);
+    await page.waitForLoadState("networkidle");
+    // Removed demo figures must never appear
+    await expect(page.getByText("31,958.31")).toHaveCount(0);
+    await expect(page.getByText("5,532.79")).toHaveCount(0);
+    await expect(page.getByText("13,955.66")).toHaveCount(0);
+    await expect(page.getByText("Form 56-1")).toHaveCount(0);
+  }
+
+  // Verify API failure surfaces an error state rather than fabricated fallback data
+  await page.unroute("**/api/v1/investor/content*");
+  await page.route("**/api/v1/investor/content?section=highlights", (route) =>
+    route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ detail: "Simulated backend failure" }) })
+  );
+  await page.goto("/investors/portal?section=highlights");
+  await expect(page.getByRole("alert").filter({ hasText: /Unable to load records/i })).toBeVisible();
+  await expect(page.getByText("31,958.31")).toHaveCount(0);
+});

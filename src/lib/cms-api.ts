@@ -3,6 +3,8 @@
  * Type-safe interface for Investor Content, Services, and Company Management.
  */
 
+import { api } from "@/lib/api";
+
 // Always use the same-origin Next.js rewrite so session cookies remain first-party.
 const API_BASE_URL = "";
 
@@ -1200,6 +1202,15 @@ export async function changeAdminInvestorContentVisibility(
   );
   const env = (await handleCmsResponse(res)) as Envelope<InvestorContentItem>;
   return env.data;
+}
+
+/**
+ * Fetches published investor content for the authenticated investor portal.
+ * Protected by investor_auth on the backend; throws ApiError on failure.
+ */
+export async function fetchInvestorContent(section?: string): Promise<InvestorContentItem[]> {
+  const query = section ? `?section=${encodeURIComponent(section)}` : "";
+  return api<InvestorContentItem[]>(`/investor/content${query}`);
 }
 
 

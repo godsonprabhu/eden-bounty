@@ -103,7 +103,7 @@ export const SITE_MENU: NavMenuItem[] = [
         links: [
           { title: "Financial Highlights", href: "/investors/login", description: "Consolidated metrics & valuation" },
           { title: "Financial Statements", href: "/investors/login", description: "Quarterly & annual audited accounts" },
-          { title: "Annual Reports", href: "/investors/login", description: "Form 56-1 One Report archive" },
+          { title: "Annual Reports", href: "/investors/login", description: "Published annual reports archive" },
           { title: "Investor Kit", href: "/investors/login", description: "Consolidated annual bundles" },
           { title: "Announcements", href: "/investors/login", description: "Disclosures & shipping news" },
         ],

@@ -49,12 +49,6 @@ export function InvestorLoginModal({ isOpen, onClose, targetSection = "highlight
 
   const sectionMeta = INVESTOR_SECTIONS.find((s) => s.id === targetSection);
 
-  const fillTestCredentials = () => {
-    setEmail("investor@edenbounty.org");
-    setPassword("Investor2026!");
-    setError(null);
-  };
-
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
@@ -78,12 +72,13 @@ export function InvestorLoginModal({ isOpen, onClose, targetSection = "highlight
       }, 500);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
-        setError("Invalid email or password. Use test credentials or verify account.");
+        setError("Invalid email or password.");
       } else if (err instanceof ApiError && err.status === 403) {
         setError(err.detail || "Account access restricted. Please contact investor relations.");
       } else {
         setError(err instanceof ApiError ? err.detail : "Unable to authenticate. Please try again.");
       }
+    } finally {
       setBusy(false);
     }
   };
@@ -175,18 +170,9 @@ export function InvestorLoginModal({ isOpen, onClose, targetSection = "highlight
           </div>
 
           <div>
-            <div className="flex items-center justify-between">
-              <label htmlFor="investor-modal-password" className="block font-mono text-[0.68rem] uppercase tracking-[0.18em] text-ink-muted">
-                Password
-              </label>
-              <button
-                type="button"
-                onClick={fillTestCredentials}
-                className="font-mono text-[0.62rem] text-brand hover:underline"
-              >
-                Auto-fill test credentials
-              </button>
-            </div>
+            <label htmlFor="investor-modal-password" className="block font-mono text-[0.68rem] uppercase tracking-[0.18em] text-ink-muted">
+              Password
+            </label>
             <div className="relative mt-1.5">
               <input
                 id="investor-modal-password"
