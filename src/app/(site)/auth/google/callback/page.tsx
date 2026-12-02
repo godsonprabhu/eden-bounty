@@ -47,13 +47,10 @@ function GoogleCallbackContent() {
 
       try {
         const res = await api<{
-          success: boolean;
-          data: {
-            user: { role: string; email: string; full_name: string };
-            csrf_token: string;
-            account_type: string;
-            redirect_to: string;
-          };
+          user: { role: string; email: string; full_name: string };
+          csrf_token: string;
+          account_type: string;
+          redirect_to: string;
         }>("/auth/google/callback", {
           method: "POST",
           body: { code, state },
@@ -62,8 +59,8 @@ function GoogleCallbackContent() {
         if (!isMounted) return;
 
         const target =
-          res.data.redirect_to ||
-          (res.data.account_type === "INVESTOR" ? "/investors/portal" : "/account");
+          res.redirect_to ||
+          (res.account_type === "INVESTOR" ? "/investors/portal" : "/account");
 
         setStatus("success");
         setRedirectPath(target);

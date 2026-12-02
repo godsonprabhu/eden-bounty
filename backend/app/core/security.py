@@ -177,3 +177,48 @@ def verify_oauth_state(state: str, secret_key: str, max_age_seconds: int = 900) 
         return True, role
     except Exception:
         return False, None
+
+
+def generate_pkce_pair() -> tuple[str, str]:
+    """Generates a cryptographically random PKCE code_verifier and its S256 code_challenge."""
+    code_verifier = secrets.token_urlsafe(64)
+    digest = hashlib.sha256(code_verifier.encode("ascii")).digest()
+    code_challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+    return code_verifier, code_challenge
+
+
+def sign_pkce_cookie(state: str, code_verifier: str, secret_key: str) -> str:
+    """Signs an HTTP-only cookie payload binding the OAuth state digest and PKCE code_verifier."""
+    state_digest = hashlib.sha256(state.encode("utf-8")).hexdigest()
+    timestamp = str(int(time.time()))
+    payload = f"{state_digest}:{code_verifier}:{timestamp}"
+    sig = hmac.new(secret_key.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    return base64.urlsafe_b64encode(f"{payload}.{sig}".encode("utf-8")).decode("ascii")
+
+
+def verify_pkce_cookie(
+    cookie_value: str | None,
+    state: str,
+    secret_key: str,
+    max_age_seconds: int = 900,
+) -> str | None:
+    """Verifies the signed PKCE cookie, binds it to `state`, and returns `code_verifier` or None."""
+    if not cookie_value or not state:
+        return None
+    try:
+        raw = base64.urlsafe_b64decode(cookie_value.encode("ascii")).decode("utf-8")
+        payload, sig = raw.rsplit(".", 1)
+        expected_sig = hmac.new(secret_key.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, expected_sig):
+            return None
+        state_digest, code_verifier, ts_str = payload.split(":", 2)
+        if time.time() - int(ts_str) > max_age_seconds:
+            return None
+        expected_state_digest = hashlib.sha256(state.encode("utf-8")).hexdigest()
+        if not hmac.compare_digest(state_digest, expected_state_digest):
+            return None
+        if not (43 <= len(code_verifier) <= 128):
+            return None
+        return code_verifier
+    except Exception:
+        return None

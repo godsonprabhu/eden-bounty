@@ -97,3 +97,19 @@ class PortalPasswordResetOtp(Base):
     reset_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     requested_ip: Mapped[str | None] = mapped_column(String(45), nullable=True)
 
+
+class OAuthStateNonce(Base):
+    """Single-use OAuth 2.0 state registry for atomic cross-worker replay protection.
+
+    Stores only the SHA-256 hex digest of the signed state token, role, and expiry/consumption
+    timestamps — never authorization codes, Google tokens, or secrets.
+    """
+
+    __tablename__ = "oauth_state_nonces"
+
+    state_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    role: Mapped[str] = mapped_column(String(20), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+

@@ -8,12 +8,14 @@ Endpoints:
 """
 
 import asyncio
+import hashlib
 import time
 import urllib.parse
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 import httpx
+import jwt
 from app.api.deps import (
     get_current_session_and_user,
     get_db,
@@ -25,16 +27,19 @@ from app.core.login_throttle import login_failure_throttle
 from app.core.security import (
     generate_csrf_token,
     generate_oauth_state,
+    generate_pkce_pair,
     generate_session_token,
     hash_password,
     hash_session_token,
     make_unusable_password,
+    sign_pkce_cookie,
     validate_password_policy,
     verify_dummy_password,
     verify_oauth_state,
     verify_password,
+    verify_pkce_cookie,
 )
-from app.models.account_security import TOKEN_PURPOSE_VERIFY, AccountEmailRegistry
+from app.models.account_security import TOKEN_PURPOSE_VERIFY, AccountEmailRegistry, OAuthStateNonce
 from app.models.admin import AdminSession, AdminUser
 from app.models.portal import (
     PORTAL_ROLE_CUSTOMER,
@@ -73,8 +78,9 @@ from app.services.portal_auth import (
     record_failed_sign_in,
 )
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from fastapi.responses import RedirectResponse
-from sqlalchemy import select
+from fastapi.responses import JSONResponse, RedirectResponse
+from sqlalchemy import delete, select, update
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -508,12 +514,86 @@ async def resend_verification(
     }
 
 
+GOOGLE_PKCE_COOKIE = "eb_google_pkce"
+GOOGLE_PKCE_COOKIE_PATH = "/api/v1/auth/google/callback"
+GOOGLE_OAUTH_STATE_TTL_SECONDS = 900
+
+
+def _resolve_google_redirect_uri() -> str:
+    configured = settings.GOOGLE_REDIRECT_URI.strip()
+    if configured:
+        return configured
+    return f"{settings.PUBLIC_SITE_URL.rstrip('/')}/auth/google/callback"
+
+
+def _clear_pkce_cookie(resp: Response) -> None:
+    resp.delete_cookie(
+        key=GOOGLE_PKCE_COOKIE,
+        path=GOOGLE_PKCE_COOKIE_PATH,
+        httponly=True,
+        secure=settings.session_cookie_secure,
+        samesite="lax",
+    )
+
+
+async def _record_oauth_state(db: AsyncSession, state: str, role: str) -> None:
+    """Persists the SHA-256 digest of a newly issued OAuth state token in PostgreSQL."""
+    now = datetime.now(UTC)
+    state_hash = hashlib.sha256(state.encode("utf-8")).hexdigest()
+    try:
+        await db.execute(
+            delete(OAuthStateNonce).where(OAuthStateNonce.expires_at < now - timedelta(days=1))
+        )
+        db.add(
+            OAuthStateNonce(
+                state_hash=state_hash,
+                role=role,
+                expires_at=now + timedelta(seconds=GOOGLE_OAUTH_STATE_TTL_SECONDS),
+            )
+        )
+        await db.commit()
+    except SQLAlchemyError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication state store is temporarily unavailable. Please try again.",
+        ) from exc
+
+
+async def _consume_oauth_state_atomically(db: AsyncSession, state: str, role: str, now: datetime) -> bool:
+    """Atomically consumes an unexpired, unused OAuth state nonce in PostgreSQL."""
+    state_hash = hashlib.sha256(state.encode("utf-8")).hexdigest()
+    try:
+        stmt = (
+            update(OAuthStateNonce)
+            .where(
+                OAuthStateNonce.state_hash == state_hash,
+                OAuthStateNonce.role == role,
+                OAuthStateNonce.consumed_at.is_(None),
+                OAuthStateNonce.expires_at > now,
+            )
+            .values(consumed_at=now)
+            .returning(OAuthStateNonce.state_hash)
+        )
+        consumed = (await db.execute(stmt)).scalar_one_or_none()
+        await db.commit()
+        return consumed is not None
+    except SQLAlchemyError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication state store is temporarily unavailable. Please try again.",
+        ) from exc
+
+
 @router.get(
     "/google/url",
     response_model=GoogleAuthUrlResponse,
     summary="Get Google OAuth authorization URL",
 )
 async def google_auth_url(
+    response: Response,
+    db: Annotated[AsyncSession, Depends(get_db)],
     role: str = "CUSTOMER",
 ) -> GoogleAuthUrlResponse:
     if role not in (PORTAL_ROLE_CUSTOMER, PORTAL_ROLE_INVESTOR):
@@ -531,13 +611,28 @@ async def google_auth_url(
         )
 
     state = generate_oauth_state(role, settings.APP_SECRET_KEY)
-    redirect_uri = f"{settings.PUBLIC_SITE_URL.rstrip('/')}/auth/google/callback"
+    await _record_oauth_state(db, state, role)
+    code_verifier, code_challenge = generate_pkce_pair()
+    pkce_cookie_val = sign_pkce_cookie(state, code_verifier, settings.APP_SECRET_KEY)
+    response.set_cookie(
+        key=GOOGLE_PKCE_COOKIE,
+        value=pkce_cookie_val,
+        max_age=GOOGLE_OAUTH_STATE_TTL_SECONDS,
+        path=GOOGLE_PKCE_COOKIE_PATH,
+        httponly=True,
+        secure=settings.session_cookie_secure,
+        samesite="lax",
+    )
+
+    redirect_uri = _resolve_google_redirect_uri()
     params = {
         "client_id": settings.GOOGLE_CLIENT_ID,
         "redirect_uri": redirect_uri,
         "response_type": "code",
         "scope": "openid email profile",
         "state": state,
+        "code_challenge": code_challenge,
+        "code_challenge_method": "S256",
         "access_type": "offline",
         "prompt": "select_account",
     }
@@ -563,6 +658,93 @@ async def google_callback_redirect(request: Request):
     return RedirectResponse(url=dest, status_code=status.HTTP_303_SEE_OTHER)
 
 
+GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs"
+GOOGLE_ISSUERS = ("https://accounts.google.com", "accounts.google.com")
+_google_jwks_cache: tuple[datetime, dict] | None = None
+
+
+async def _fetch_google_jwks(client: httpx.AsyncClient, *, force_refresh: bool = False) -> dict:
+    """Fetches and caches Google's OIDC JWKS keys for server-side ID token signature verification."""
+    global _google_jwks_cache
+    now = datetime.now(UTC)
+    if not force_refresh and _google_jwks_cache is not None:
+        cached_at, cached_jwks = _google_jwks_cache
+        if (now - cached_at) < timedelta(minutes=15):
+            return cached_jwks
+    resp = await client.get(GOOGLE_JWKS_URL)
+    if resp.status_code != 200:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Unable to retrieve Google verification keys. Please try again.",
+        )
+    jwks = resp.json()
+    _google_jwks_cache = (now, jwks)
+    return jwks
+
+
+async def _verify_google_id_token(client: httpx.AsyncClient, id_token: str, client_id: str) -> dict:
+    """Verifies a Google OIDC ID token's signature, issuer, audience, expiry, and email verification."""
+    try:
+        header = jwt.get_unverified_header(id_token)
+    except jwt.PyJWTError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid Google ID token header.",
+        ) from exc
+
+    kid = header.get("kid")
+    jwks = await _fetch_google_jwks(client)
+    key_dict = next((k for k in jwks.get("keys", []) if k.get("kid") == kid), None)
+    if key_dict is None:
+        # Key may have rotated; force-refresh once
+        jwks = await _fetch_google_jwks(client, force_refresh=True)
+        key_dict = next((k for k in jwks.get("keys", []) if k.get("kid") == kid), None)
+    if key_dict is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Unable to verify Google ID token signing key.",
+        )
+
+    try:
+        signing_key = jwt.PyJWK.from_dict(key_dict).key
+        claims = jwt.decode(
+            id_token,
+            key=signing_key,
+            algorithms=["RS256"],
+            audience=client_id,
+            options={"require": ["exp", "iat", "iss", "aud", "sub"]},
+        )
+    except jwt.ExpiredSignatureError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Google authentication token has expired. Please try again.",
+        ) from exc
+    except jwt.InvalidAudienceError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Google authentication token audience mismatch.",
+        ) from exc
+    except jwt.PyJWTError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Google ID token signature or claims verification failed.",
+        ) from exc
+
+    if claims.get("iss") not in GOOGLE_ISSUERS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Google authentication token issuer is not trusted.",
+        )
+
+    email = str(claims.get("email", "")).strip().lower()
+    if not email or claims.get("email_verified") is not True:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A verified email address is required from Google.",
+        )
+    return claims
+
+
 @router.post(
     "/google/callback",
     response_model=LoginResponseEnvelope,
@@ -573,50 +755,59 @@ async def google_callback(
     response: Response,
     payload: GoogleCallbackRequest,
     db: Annotated[AsyncSession, Depends(get_db)],
-) -> LoginResponseEnvelope:
-    validate_request_origin(request)
-    await login_failure_throttle.ensure_allowed(request)
+) -> LoginResponseEnvelope | JSONResponse:
+    try:
+        validate_request_origin(request)
+        await login_failure_throttle.ensure_allowed(request)
 
-    # 1. Verify state token HMAC and expiration
-    valid_state, state_role = verify_oauth_state(payload.state, settings.APP_SECRET_KEY)
-    if not valid_state or not state_role:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid or expired Google OAuth state. Please try again.",
+        # 1. Verify state token HMAC, expiration, and PKCE cookie binding
+        valid_state, state_role = verify_oauth_state(payload.state, settings.APP_SECRET_KEY)
+        if not valid_state or not state_role:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid or expired Google OAuth state. Please try again.",
+            )
+
+        code_verifier = verify_pkce_cookie(
+            request.cookies.get(GOOGLE_PKCE_COOKIE),
+            payload.state,
+            settings.APP_SECRET_KEY,
         )
+        if not code_verifier:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Missing or invalid Google PKCE verification session. Please try again.",
+            )
 
-    effective_role = payload.role or state_role
-    if payload.role and payload.role != state_role:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="State token role does not match request role.",
-        )
+        effective_role = payload.role or state_role
+        if payload.role and payload.role != state_role:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="State token role does not match request role.",
+            )
 
-    # 2. Role gating
-    if effective_role not in (PORTAL_ROLE_CUSTOMER, PORTAL_ROLE_INVESTOR):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Google authentication is not permitted for administrative roles.",
-        )
+        # 2. Role gating
+        if effective_role not in (PORTAL_ROLE_CUSTOMER, PORTAL_ROLE_INVESTOR):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Google authentication is not permitted for administrative roles.",
+            )
 
-    # 3. Server-side token exchange with Google (or test mock handling)
-    now = datetime.now(UTC)
-    email: str
-    google_id: str
-    name: str
+        now = datetime.now(UTC)
+        if not await _consume_oauth_state_atomically(db, payload.state, effective_role, now):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid, expired, or already used Google OAuth authorization state. Please sign in again.",
+            )
 
-    if (settings.APP_ENV in ("test", "preview", "development")) and payload.code.startswith("test-google-code:"):
-        parts = payload.code.split(":")
-        email = parts[1].strip().lower()
-        google_id = parts[2] if len(parts) > 2 else f"google-{hash_session_token(email)[:16]}"
-        name = parts[3] if len(parts) > 3 else "Google Test User"
-    else:
+        # 3. Server-side token exchange (with PKCE code_verifier) and OIDC ID token verification
         if not settings.GOOGLE_CLIENT_ID or not settings.GOOGLE_CLIENT_SECRET:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Google OAuth credentials are not configured on this server.",
             )
-        redirect_uri = f"{settings.PUBLIC_SITE_URL.rstrip('/')}/auth/google/callback"
+
+        redirect_uri = _resolve_google_redirect_uri()
         token_url = "https://oauth2.googleapis.com/token"
         async with httpx.AsyncClient(timeout=10.0) as client:
             token_resp = await client.post(
@@ -625,6 +816,7 @@ async def google_callback(
                     "client_id": settings.GOOGLE_CLIENT_ID,
                     "client_secret": settings.GOOGLE_CLIENT_SECRET,
                     "code": payload.code,
+                    "code_verifier": code_verifier,
                     "grant_type": "authorization_code",
                     "redirect_uri": redirect_uri,
                 },
@@ -635,91 +827,111 @@ async def google_callback(
                     detail="Failed to exchange authorization code with Google.",
                 )
             token_data = token_resp.json()
-            access_token = token_data.get("access_token")
-            userinfo_resp = await client.get(
-                "https://openidconnect.googleapis.com/v1/userinfo",
-                headers={"Authorization": f"Bearer {access_token}"},
-            )
-            if userinfo_resp.status_code != 200:
+            id_token = token_data.get("id_token")
+            if not id_token or not isinstance(id_token, str):
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Failed to retrieve profile from Google.",
+                    detail="Google did not return a valid ID token.",
                 )
-            userinfo = userinfo_resp.json()
-            email = str(userinfo.get("email", "")).strip().lower()
-            if not email or not userinfo.get("email_verified"):
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="A verified email address is required from Google.",
-                )
-            google_id = str(userinfo.get("sub"))
-            name = str(userinfo.get("name") or email.split("@")[0])
+            claims = await _verify_google_id_token(client, id_token, settings.GOOGLE_CLIENT_ID)
 
-    # 4. Account takeover & privilege escalation prevention:
-    # Check if this email belongs to an administrator account
-    admin_stmt = select(AdminUser).where(AdminUser.email == email)
-    if (await db.execute(admin_stmt)).scalar_one_or_none():
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Administrator accounts must authenticate using corporate credentials, not public Google sign-in.",
-        )
+        email = str(claims["email"]).strip().lower()
+        google_id = str(claims["sub"])
+        name = str(claims.get("name") or email.split("@")[0])
 
-    # 5. Check existing portal user
-    portal_stmt = select(PortalUser).where(PortalUser.email == email).with_for_update()
-    user = (await db.execute(portal_stmt)).scalar_one_or_none()
-
-    if user:
-        if user.role != effective_role:
+        # 4. Account takeover & privilege escalation prevention:
+        # Check if this email belongs to an administrator account
+        admin_stmt = select(AdminUser).where(AdminUser.email == email)
+        if (await db.execute(admin_stmt)).scalar_one_or_none():
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"This account is registered for the {user.role.lower()} portal. Please sign in through the correct portal.",
+                detail="Administrator accounts must authenticate using corporate credentials, not public Google sign-in.",
             )
-        if not user.is_active:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This account has been deactivated.")
-        if user.google_id and user.google_id != google_id:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="This email is linked to a different Google account.",
+
+        # 5. Check existing portal user
+        portal_stmt = select(PortalUser).where(PortalUser.email == email).with_for_update()
+        user = (await db.execute(portal_stmt)).scalar_one_or_none()
+
+        if user:
+            if user.role != effective_role:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"This account is registered for the {user.role.lower()} portal. Please sign in through the correct portal.",
+                )
+            if user.archived_at is not None:
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This account has been archived.")
+            if not user.is_active:
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This account has been deactivated.")
+            if user.locked_until and user.locked_until > now:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="This account is temporarily locked. Please try again later.",
+                )
+            if user.google_id and user.google_id != google_id:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="This email is linked to a different Google account.",
+                )
+            if not user.google_id:
+                if effective_role == PORTAL_ROLE_INVESTOR and user.email_verified_at is None:
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="Investor account email must be verified before linking a Google identity.",
+                    )
+                user.google_id = google_id
+            if user.email_verified_at is None:
+                user.email_verified_at = now
+            user.failed_login_attempts = 0
+            user.locked_until = None
+            user.last_login_at = now
+        else:
+            if effective_role == PORTAL_ROLE_INVESTOR:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="No authorized investor account exists for this Google identity. Investor access requires prior administrative approval.",
+                )
+            user = PortalUser(
+                email=email,
+                password_hash=make_unusable_password(),
+                role=effective_role,
+                full_name=name,
+                is_active=True,
+                email_verified_at=now,
+                google_id=google_id,
+                created_by_admin_id=None,
             )
-        if not user.google_id:
-            user.google_id = google_id
-        if user.email_verified_at is None:
-            user.email_verified_at = now
-        user.last_login_at = now
-    else:
-        user = PortalUser(
-            email=email,
-            password_hash=make_unusable_password(),
-            role=effective_role,
-            full_name=name,
-            is_active=True,
-            email_verified_at=now,
-            google_id=google_id,
-            created_by_admin_id=None,
+            db.add(user)
+            await db.flush()
+
+        record_security_event(
+            db,
+            f"GOOGLE_AUTH_LOGIN_{effective_role}",
+            "portal_users",
+            user.id,
+            actor_email=user.email,
+            new_state={"role": effective_role, "google_id_linked": True},
+            request=request,
         )
-        db.add(user)
-        await db.flush()
+        await db.commit()
+        await db.refresh(user)
 
-    record_security_event(
-        db,
-        f"GOOGLE_AUTH_LOGIN_{effective_role}",
-        "portal_users",
-        user.id,
-        actor_email=user.email,
-        new_state={"role": effective_role, "google_id_linked": True},
-        request=request,
-    )
-    await db.commit()
-    await db.refresh(user)
-
-    # 6. Establish portal session and issue role cookie
-    csrf_token = await create_portal_session(db, user, request, response)
-    return LoginResponseEnvelope(
-        success=True,
-        data=LoginResponseData(
-            user=PortalUserPublic.model_validate(user),
-            csrf_token=csrf_token,
-            account_type=user.role,
-            redirect_to=PORTAL_HOME[user.role],
-        ),
-    )
+        # 6. Establish portal session, issue role cookie, and clear temporary PKCE cookie
+        csrf_token = await create_portal_session(db, user, request, response)
+        _clear_pkce_cookie(response)
+        return LoginResponseEnvelope(
+            success=True,
+            data=LoginResponseData(
+                user=PortalUserPublic.model_validate(user),
+                csrf_token=csrf_token,
+                account_type=user.role,
+                redirect_to=PORTAL_HOME[user.role],
+            ),
+        )
+    except HTTPException as exc:
+        err_resp = JSONResponse(
+            status_code=exc.status_code,
+            content={"detail": exc.detail},
+            headers=exc.headers or None,
+        )
+        _clear_pkce_cookie(err_resp)
+        return err_resp

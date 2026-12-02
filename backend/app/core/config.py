@@ -218,6 +218,10 @@ class Settings(BaseSettings):
     EMAIL_VERIFICATION_TOKEN_TTL_HOURS: int = Field(default=24, ge=1, le=168, description="Email verification link lifetime (hours)")
     GOOGLE_CLIENT_ID: str = Field(default="", description="Google OAuth 2.0 Client ID")
     GOOGLE_CLIENT_SECRET: str = Field(default="", description="Google OAuth 2.0 Client Secret")
+    GOOGLE_REDIRECT_URI: str = Field(
+        default="",
+        description="Exact Google OAuth 2.0 callback URI (falls back to PUBLIC_SITE_URL/auth/google/callback when empty)",
+    )
     PASSWORD_RESET_REQUESTS_PER_HOUR: int = Field(
         default=3,
         description="Forgot-password requests accepted per email address per hour (generic response either way)",

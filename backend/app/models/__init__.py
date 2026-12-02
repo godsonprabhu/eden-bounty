@@ -1,6 +1,6 @@
 """Model package exports for EDEN BOUNTY backend."""
 
-from app.models.account_security import AccountEmailRegistry, PortalAuthToken, PortalPasswordResetOtp
+from app.models.account_security import AccountEmailRegistry, OAuthStateNonce, PortalAuthToken, PortalPasswordResetOtp
 from app.models.admin import AdminRole, AdminSession, AdminUser, AdminUserRole
 from app.models.audit import AuditLog
 from app.models.base import Base
@@ -53,6 +53,7 @@ __all__ = [
     "InvestorKitDocument",
     "InvestorUpdate",
     "NotificationLog",
+    "OAuthStateNonce",
     "Order",
     "OrderStatusHistory",
     "PortalAuthToken",
