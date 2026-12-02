@@ -1,8 +1,4 @@
-"use client";
-
-import { useState } from "react";
 import Image from "next/image";
-import { useReducedMotion } from "motion/react";
 import { cn } from "@/lib/utils";
 
 export interface ServiceImageSliderProps {
@@ -21,9 +17,9 @@ export interface ServiceImageSliderProps {
  * - Seamless continuous horizontal sliding across 3 service images (4 slides with wrapped clone)
  * - Smooth transition with EDEN BOUNTY cubic-bezier curve (--ease-tide)
  * - Approximately 3 seconds display per image (~9.6s full cycle)
- * - Pauses on hover over the image area / card and on keyboard focus
+ * - Pauses on hover over the image area / card and on keyboard focus via CSS
  * - Strictly preserves card aspect ratio and dimensions with object-fit: cover (no layout shift)
- * - Full accessibility with prefers-reduced-motion support
+ * - Full accessibility with prefers-reduced-motion support via CSS
  */
 export function ServiceImageSlider({
   images,
@@ -34,9 +30,6 @@ export function ServiceImageSlider({
   staggerIndex = 0,
   sizes = "(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw",
 }: ServiceImageSliderProps) {
-  const reduce = useReducedMotion();
-  const [isPaused, setIsPaused] = useState(false);
-
   // If no image list or fewer than 2 images, render a single static image
   if (!images || images.length < 2) {
     return (
@@ -47,6 +40,7 @@ export function ServiceImageSlider({
           fill
           priority={priority}
           loading={priority ? "eager" : "lazy"}
+          decoding="async"
           sizes={sizes}
           className="object-cover transition-transform duration-700 ease-[var(--ease-tide)] group-hover:scale-[1.06] dark:brightness-[0.85]"
         />
@@ -65,21 +59,11 @@ export function ServiceImageSlider({
         "eb-service-slider-container relative h-full w-full overflow-hidden select-none",
         className
       )}
-      onPointerEnter={() => setIsPaused(true)}
-      onPointerLeave={() => setIsPaused(false)}
-      onFocusCapture={() => setIsPaused(true)}
-      onBlurCapture={() => setIsPaused(false)}
       aria-label={`${alt} gallery`}
     >
       <div
-        className={cn(
-          "eb-service-slider-track flex h-full w-[400%]",
-          reduce && "!animate-none !transform-none"
-        )}
-        style={{
-          animationPlayState: isPaused ? "paused" : undefined,
-          animationDelay: staggerIndex ? `${(staggerIndex % 3) * 0.75}s` : undefined,
-        }}
+        className="eb-service-slider-track flex h-full w-[400%]"
+        style={staggerIndex ? { animationDelay: `${(staggerIndex % 3) * 0.75}s` } : undefined}
       >
         {slides.map((src, idx) => {
           const isClone = idx === slides.length - 1;
@@ -95,6 +79,7 @@ export function ServiceImageSlider({
                 fill
                 priority={priority && idx === 0}
                 loading={priority && idx === 0 ? "eager" : "lazy"}
+                decoding="async"
                 sizes={sizes}
                 className="object-cover transition-transform duration-700 ease-[var(--ease-tide)] group-hover:scale-[1.06] dark:brightness-[0.85]"
               />

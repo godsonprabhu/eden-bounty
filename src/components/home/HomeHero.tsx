@@ -1,16 +1,8 @@
-"use client";
-
-import { motion, useReducedMotion, useScroll, useTransform } from "motion/react";
 import { HeroOcean } from "@/components/hero/HeroOcean";
-import { ButtonLink, EASE, RevealWords, Shell } from "@/components/site/primitives";
+import { ButtonLink, RevealWords, Shell } from "@/components/site/primitives";
 import { siteConfig } from "@/config/site";
 
 export function HomeHero() {
-  const reduce = useReducedMotion();
-  const { scrollY } = useScroll();
-  const contentY = useTransform(scrollY, [0, 600], [0, reduce ? 0 : -60]);
-  const contentOpacity = useTransform(scrollY, [0, 500], [1, reduce ? 1 : 0.15]);
-
   return (
     <section className="relative isolate flex min-h-[max(100dvh,680px)] flex-col overflow-hidden bg-paper" aria-labelledby="hero-title">
       <HeroOcean />
@@ -33,57 +25,37 @@ export function HomeHero() {
         </Shell>
       </div>
 
-      <motion.div style={{ y: contentY, opacity: contentOpacity }} className="relative z-10 flex flex-1 flex-col">
+      <div className="relative z-10 flex flex-1 flex-col">
         <Shell className="flex flex-1 flex-col justify-start pb-[34vh] pt-28 sm:pt-40 md:pb-16 lg:justify-center lg:pb-0 lg:pt-24">
           <div className="max-w-[640px]">
-            <motion.p
-              className="eb-eyebrow flex items-center gap-3 whitespace-nowrap"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 1, delay: 0.2 }}
-            >
+            <p className="eb-eyebrow flex items-center gap-3 whitespace-nowrap">
               Wholesale trading<span className="max-sm:hidden"> · Malaysia</span>
-            </motion.p>
+            </p>
 
             <h1 id="hero-title" className="eb-display mt-7 text-[clamp(3rem,7.4vw,6.6rem)] text-ink">
-              <RevealWords text="Wholesale trade," delay={0.3} />{" "}
+              <RevealWords text="Wholesale trade," />{" "}
               <em className="text-brand">
-                <RevealWords text="steered with" delay={0.45} />
+                <RevealWords text="steered with" />
               </em>{" "}
-              <RevealWords text="precision." delay={0.6} />
+              <RevealWords text="precision." />
             </h1>
 
-            <motion.p
-              className="mt-7 max-w-[30rem] text-base leading-relaxed text-ink-muted sm:text-lg"
-              initial={{ opacity: 0, y: reduce ? 0 : 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 1, delay: 0.9, ease: EASE }}
-            >
+            <p className="mt-7 max-w-[30rem] text-base leading-relaxed text-ink-muted sm:text-lg">
               {siteConfig.legalName} is a Malaysia-based wholesale trading and business solutions company,
               coordinating commercial enquiries across its trading services under documented, mutually agreed terms.
-            </motion.p>
+            </p>
 
-            <motion.div
-              className="mt-10 flex flex-wrap items-center gap-4"
-              initial={{ opacity: 0, y: reduce ? 0 : 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 1, delay: 1.05, ease: EASE }}
-            >
+            <div className="mt-10 flex flex-wrap items-center gap-4">
               <ButtonLink href="/rfq">Start a trade enquiry</ButtonLink>
               <ButtonLink href="/services" variant="ghost">
                 Explore services
               </ButtonLink>
-            </motion.div>
+            </div>
           </div>
         </Shell>
 
         {/* Supporting company information */}
-        <motion.div
-          className="relative border-t border-ink/10"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 1.2, delay: 1.3 }}
-        >
+        <div className="relative border-t border-ink/10">
           <Shell>
             <dl className="grid grid-cols-2 gap-x-6 gap-y-5 py-6 sm:py-7 md:grid-cols-4">
               {[
@@ -101,8 +73,8 @@ export function HomeHero() {
               ))}
             </dl>
           </Shell>
-        </motion.div>
-      </motion.div>
+        </div>
+      </div>
     </section>
   );
 }

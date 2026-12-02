@@ -228,8 +228,35 @@ body {
 }
 
 .eb-service-slider-track {
-  will-change: transform;
   animation: ebServiceSlider 9.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes eb-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes eb-fade-down {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.eb-fade-in {
+  animation: eb-fade-in 240ms var(--ease-tide) both;
+}
+
+.eb-fade-down {
+  animation: eb-fade-down 260ms var(--ease-tide) both;
 }
 
 /* Pause when hovering over the card or image area */

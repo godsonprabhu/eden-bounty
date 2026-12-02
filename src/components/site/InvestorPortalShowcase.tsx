@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { INVESTOR_SECTIONS, type InvestorSectionId } from "@/data/investorData";
 import { InvestorLoginModal } from "@/components/portal/InvestorLoginModal";
-import { Reveal, SectionHeader, Shell } from "@/components/site/primitives";
+import { Shell } from "@/components/site/primitives";
 
 const ICONS: Record<InvestorSectionId, React.ComponentType<{ className?: string }>> = {
   highlights: TrendingUp,

@@ -31,7 +31,7 @@ export function PageHero({
           {eyebrow}
         </p>
         <h1 className="eb-display mt-7 max-w-4xl text-[clamp(3rem,7vw,6rem)] text-ink">
-          <RevealWords text={title} delay={0.1} />
+          <RevealWords text={title} />
         </h1>
         <p className="mt-7 max-w-2xl text-base leading-relaxed text-ink-muted sm:text-lg">{intro}</p>
         {children}

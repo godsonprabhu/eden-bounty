@@ -26,7 +26,7 @@ test.describe("Phase 8: Complete Local Owner Acceptance Testing", () => {
 
     // 1.1 Home Page
     await page.goto("/");
-    await expect(page).toHaveTitle(/EDEN BOUNTY/);
+    await expect(page).toHaveTitle(/Eden Bounty/i);
     const footer = page.locator("footer");
     await expect(footer).toContainText("EDEN BOUNTY Sdn. Bhd.");
     await expect(footer).not.toContainText("EDEN BOUNTY SDN. BHD.");
@@ -379,8 +379,9 @@ test.describe("Phase 8: Complete Local Owner Acceptance Testing", () => {
     await investorForm.getByRole("button", { name: "Sign in" }).click();
 
     // Redirects to /investors/portal
-    await page.waitForURL(/\/investors\/portal(?:$|\/)/);
-    await expect(page.getByRole("heading", { name: /Welcome, Institutional Investor QA/i })).toBeVisible();
+    await page.waitForURL(/\/investors\/portal(?:\/|$|\?)/);
+    await expect(page.getByRole("heading", { name: "Financial Highlights" })).toBeVisible();
+    await expect(page.getByText("Institutional Investor QA")).toBeVisible();
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, "investor-portal-desktop.png"), fullPage: false });
 
     // 4.3 Log out disposable investor

@@ -1,11 +1,11 @@
-"use client";
-
 import Link from "next/link";
-import { motion, useReducedMotion, type HTMLMotionProps } from "motion/react";
 import { ArrowUpRight } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Reveal } from "./Reveal";
 
 export const EASE = [0.22, 1, 0.36, 1] as const;
+
+export { Reveal };
 
 /* ------------------------------ Logo ------------------------------ */
 
@@ -71,48 +71,9 @@ export function ButtonLink({ href, children, variant = "primary", className, ext
   );
 }
 
-/* ----------------------------- Reveal ----------------------------- */
-
-type RevealProps = HTMLMotionProps<"div"> & { delay?: number; y?: number };
-
-export function Reveal({ delay = 0, y = 28, className, children, ...rest }: RevealProps) {
-  const reduce = useReducedMotion();
-  return (
-    <motion.div
-      className={className}
-      initial={reduce ? { opacity: 0 } : { opacity: 0, y }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: "-12% 0px" }}
-      transition={{ duration: reduce ? 0.2 : 0.9, delay, ease: EASE }}
-      {...rest}
-    >
-      {children}
-    </motion.div>
-  );
-}
-
-/** Staggered word reveal for display headings. */
-export function RevealWords({ text, className, delay = 0 }: { text: string; className?: string; delay?: number }) {
-  const reduce = useReducedMotion();
-  const words = text.split(" ");
-  return (
-    <span className={className}>
-      <span className="sr-only">{text}</span>
-      {words.map((w, i) => (
-        <span key={i} className="inline-block overflow-hidden pb-[0.12em] align-bottom" aria-hidden="true">
-          <motion.span
-            className="inline-block"
-            initial={reduce ? { opacity: 0 } : { y: "105%" }}
-            animate={reduce ? { opacity: 1 } : { y: "0%" }}
-            transition={{ duration: 1.05, delay: delay + i * 0.07, ease: EASE }}
-          >
-            {w}
-            {i < words.length - 1 ? " " : ""}
-          </motion.span>
-        </span>
-      ))}
-    </span>
-  );
+/** Display heading words rendered immediately on SSR so above-the-fold headings never block LCP. */
+export function RevealWords({ text, className }: { text: string; className?: string }) {
+  return <span className={className}>{text}</span>;
 }
 
 /* -------------------------- Section header ------------------------ */

@@ -3,11 +3,9 @@ import { headers } from "next/headers";
 import { Instrument_Serif, Manrope, JetBrains_Mono } from "next/font/google";
 import { ThemeProvider } from "@/context/ThemeContext";
 import { GlobalUIStateProvider } from "@/context/GlobalUIStateContext";
-import {
-  GlobalOfflineBanner,
-  ToastContainer,
-  SessionExpiredModal,
-} from "@/components/ui/states";
+import { GlobalOfflineBanner } from "@/components/ui/states/GlobalOfflineBanner";
+import { ToastContainer } from "@/components/ui/states/ToastContainer";
+import { SessionExpiredModal } from "@/components/ui/states/SessionExpiredModal";
 import "./globals.css";
 import { SITE_URL } from "@/config/site-url";
 import { siteConfig } from "@/config/site";
@@ -33,6 +31,7 @@ const jetbrainsMono = JetBrains_Mono({
   variable: "--ff-mono",
   display: "swap",
   weight: ["400", "500"],
+  preload: false,
 });
 
 export const metadata: Metadata = {

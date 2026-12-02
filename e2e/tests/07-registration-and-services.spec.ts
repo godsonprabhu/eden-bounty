@@ -100,7 +100,7 @@ test.describe("Phase 6: Client Changes, Services Redesign, and Registration Acce
     await expect(page.getByText("EB-DIV-01")).toHaveCount(0);
 
     // Item 2: Large relevant service image
-    const heroImage = page.locator("img[alt*='Mineral Water']");
+    const heroImage = page.getByRole("img", { name: "Mineral Water — EDEN BOUNTY commercial service — image 1" });
     await expect(heroImage).toBeVisible();
 
     // Item 3: Detailed service description

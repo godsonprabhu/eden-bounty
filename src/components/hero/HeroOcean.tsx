@@ -42,34 +42,76 @@ export function HeroOcean() {
     }
     let cancelled = false;
     const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const lowPower =
-      window.matchMedia("(max-width: 767px)").matches ||
-      (navigator.hardwareConcurrency ?? 8) <= 4;
+    const isMobileViewport = window.matchMedia("(max-width: 767px)").matches;
+    const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true;
+    const lowCores = (navigator.hardwareConcurrency ?? 8) <= 4;
 
-    const onMotion = () => sceneRef.current?.setReducedMotion(motionQuery.matches);
+    // On mobile, data-saver, reduced-motion, or low-core devices, keep the crisp static
+    // OceanFallback composition so we don't download Three.js (~580 KB) or run software WebGL.
+    if (isMobileViewport || motionQuery.matches || saveData || lowCores) {
+      return;
+    }
+
+    const onMotion = () => {
+      if (motionQuery.matches) {
+        sceneRef.current?.dispose();
+        sceneRef.current = null;
+        setReady(false);
+      } else {
+        sceneRef.current?.setReducedMotion(false);
+      }
+    };
     const onLost = (e: Event) => {
       e.preventDefault();
       setFailed(true);
     };
     canvas.addEventListener("webglcontextlost", onLost);
 
-    import("./ShipScene")
-      .then(({ ShipScene }) => {
-        if (cancelled) return;
-        sceneRef.current = new ShipScene({
-          canvas,
-          container,
-          theme: themeRef.current,
-          reducedMotion: motionQuery.matches,
-          lowPower,
-        });
-        motionQuery.addEventListener("change", onMotion);
-        requestAnimationFrame(() => !cancelled && setReady(true));
-      })
-      .catch(() => !cancelled && setFailed(true));
+    let idleId: number | null = null;
+    let timeoutId: number | null = null;
+
+    const loadScene = () => {
+      if (cancelled) return;
+      import("./ShipScene")
+        .then(({ ShipScene }) => {
+          if (cancelled) return;
+          sceneRef.current = new ShipScene({
+            canvas,
+            container,
+            theme: themeRef.current,
+            reducedMotion: motionQuery.matches,
+            lowPower: false,
+          });
+          motionQuery.addEventListener("change", onMotion);
+          requestAnimationFrame(() => !cancelled && setReady(true));
+        })
+        .catch(() => !cancelled && setFailed(true));
+    };
+
+    // Defer Three.js initialization until after initial paint/idle so it never blocks hydration or LCP.
+    const scheduleLoad = () => {
+      if (typeof window.requestIdleCallback === "function") {
+        idleId = window.requestIdleCallback(loadScene, { timeout: 1200 });
+      } else {
+        timeoutId = window.setTimeout(loadScene, 200);
+      }
+    };
+
+    if (document.readyState === "complete") {
+      scheduleLoad();
+    } else {
+      window.addEventListener("load", scheduleLoad, { once: true });
+    }
 
     return () => {
       cancelled = true;
+      window.removeEventListener("load", scheduleLoad);
+      if (idleId !== null && typeof window.cancelIdleCallback === "function") {
+        window.cancelIdleCallback(idleId);
+      }
+      if (timeoutId !== null) {
+        window.clearTimeout(timeoutId);
+      }
       motionQuery.removeEventListener("change", onMotion);
       canvas.removeEventListener("webglcontextlost", onLost);
       sceneRef.current?.dispose();

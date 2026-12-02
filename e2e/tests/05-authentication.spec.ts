@@ -119,8 +119,8 @@ test("same-origin API proxy normalizes the trusted frontend origin and rejects f
 test("forgot-password uses a generic response without sending email", async ({ page }) => {
   await page.goto("/forgot-password");
   await page.getByLabel("Email").fill(customerEmail);
-  await page.getByRole("button", { name: /Request reset link/ }).click();
-  await expect(page.getByText(/If an account exists/i)).toBeVisible();
+  await page.getByRole("button", { name: /Send 6-Digit Code/ }).click();
+  await expect(page.getByText(/If an account is associated with this email address/i)).toBeVisible();
 });
 
 test("administrator reset link changes password and revokes the existing session", async ({ browser }) => {

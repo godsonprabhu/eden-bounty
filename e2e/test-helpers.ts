@@ -52,7 +52,7 @@ export async function loginInvestor(page: Page) {
   await form.getByLabel("Email").fill(investorEmail);
   await form.locator('input[autocomplete="current-password"]').fill(testPassword);
   await form.getByRole("button", { name: "Sign in" }).click();
-  await page.waitForURL(/\/investors\/portal(?:$|\/)/);
+  await page.waitForURL(/\/investors\/portal(?:\/|$|\?)/);
 }
 
 export function getVerificationLinkCLI(email: string): string {

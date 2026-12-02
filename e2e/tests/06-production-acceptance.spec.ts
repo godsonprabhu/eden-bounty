@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
 
 const PUBLIC_ROUTES = [
-  { path: "/", title: /EDEN BOUNTY/ },
+  { path: "/", title: /Eden Bounty/i },
   { path: "/about", title: /About|EDEN BOUNTY/ },
   { path: "/services", title: /Services|EDEN BOUNTY/ },
-  { path: "/rfq", title: /RFQ|Enquiry|EDEN BOUNTY/ },
+  { path: "/rfq", title: /RFQ|Enquiry|Quotation|Eden Bounty/i },
   { path: "/login", title: /Sign In|Login|EDEN BOUNTY/ },
   { path: "/investors/login", title: /Investor|Sign In|EDEN BOUNTY/ },
   { path: "/forgot-password", title: /Reset|Forgot|EDEN BOUNTY/ },
