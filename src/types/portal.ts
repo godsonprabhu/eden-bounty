@@ -178,6 +178,7 @@ export interface InvestorUpdate {
 
 export interface PortalUserAdmin extends PortalUser {
   is_active: boolean;
+  archived_at?: string | null;
   /** True until the account holder sets their own password from the invitation link. */
   invitation_pending: boolean;
   last_login_at: string | null;

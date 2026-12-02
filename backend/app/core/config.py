@@ -255,6 +255,21 @@ class Settings(BaseSettings):
         default=28800,  # 8 hours
         description="Admin session lifetime in seconds (8 hours)",
     )
+    SESSION_REMEMBER_MAX_AGE_SECONDS: int = Field(
+        default=604800,  # 7 days
+        ge=300,
+        description="Persistent admin session lifetime in seconds when Remember Me is explicitly selected",
+    )
+    SESSION_IDLE_TIMEOUT_SECONDS: int = Field(
+        default=1800,  # 30 minutes
+        ge=60,
+        description="Admin session idle timeout in seconds before re-authentication is required",
+    )
+    SESSION_ACTIVITY_UPDATE_INTERVAL_SECONDS: int = Field(
+        default=60,
+        ge=0,
+        description="Minimum interval (seconds) between last_activity_at database writes",
+    )
     SESSION_COOKIE_PATH: str = Field(
         default="/",
         description="Path scope for the session cookie",

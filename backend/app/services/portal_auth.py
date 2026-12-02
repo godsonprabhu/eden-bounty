@@ -5,6 +5,7 @@ layered sign-in throttling, SHA-256 session digests, per-session CSRF token) for
 ``portal_users`` / ``portal_sessions`` tables. See app/core/login_throttle.py for the layers.
 """
 
+import asyncio
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -71,27 +72,30 @@ async def authenticate_portal_user(
     now = datetime.now(UTC)
 
     if not user:
-        verify_dummy_password()
+        await asyncio.to_thread(verify_dummy_password)
         return SignInOutcome(reason="unknown_account")
     if role is not None and user.role != role:
-        verify_dummy_password()
+        await asyncio.to_thread(verify_dummy_password)
         return SignInOutcome(account=user, reason="wrong_portal")
+    if user.archived_at is not None:
+        await asyncio.to_thread(verify_dummy_password)
+        return SignInOutcome(account=user, reason="archived")
     if not user.is_active:
-        verify_dummy_password()
+        await asyncio.to_thread(verify_dummy_password)
         return SignInOutcome(account=user, reason="inactive")
 
     if user.locked_until:
         if user.locked_until > now:
-            verify_dummy_password()
+            await asyncio.to_thread(verify_dummy_password)
             return SignInOutcome(account=user, reason="account_locked")
         user.locked_until = None
         user.failed_login_attempts = 0
 
     if throttled:
-        verify_dummy_password()
+        await asyncio.to_thread(verify_dummy_password)
         return SignInOutcome(account=user, reason="client_throttled")
 
-    if not verify_password(password, user.password_hash):
+    if not await asyncio.to_thread(verify_password, password, user.password_hash):
         user.failed_login_attempts += 1
         if user.failed_login_attempts >= settings.ACCOUNT_LOCKOUT_MAX_ATTEMPTS:
             user.locked_until = now + timedelta(minutes=settings.LOCKOUT_DURATION_MINUTES)

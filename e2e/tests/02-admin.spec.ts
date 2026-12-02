@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { ids, loginAdmin } from "../test-helpers";
+import { ids, investorEmail, loginAdmin, testPassword } from "../test-helpers";
 
 test("admin reviews a seeded enquiry, converts it to an order, and logs out", async ({ page }) => {
   test.setTimeout(80_000);
@@ -141,4 +141,91 @@ test("guest contact form submission persists and appears in Admin Commercial Enq
   await expect(page.getByText("Liyana Haris").first()).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText(uniqueEmail).first()).toBeVisible();
   await expect(page.getByText(comments).first()).toBeVisible();
+});
+
+test("admin archives and restores an investor with financial history, blocks unsafe permanent deletion, and deletes an empty investor", async ({ browser }) => {
+  test.setTimeout(90_000);
+  const adminContext = await browser.newContext();
+  const page = await adminContext.newPage();
+  await loginAdmin(page);
+
+  // 1. Open seeded Investor A (has EB-INV-PW-0001 investment and private document)
+  await page.goto(`/admin/investors/${ids.investorAId}`);
+  await expect(page.getByRole("heading", { name: "Synthetic Investor A" })).toBeVisible();
+
+  // 2. Attempt permanent deletion -> blocked with 409 Conflict to protect financial/document records
+  await page.getByRole("button", { name: "Archive / Delete" }).click();
+  const dialog = page.getByRole("dialog", { name: /Archive or delete Synthetic Investor A/i });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel(/Type "Synthetic Investor A" to confirm/).fill("Synthetic Investor A");
+  await dialog.getByRole("button", { name: "Delete permanently" }).click();
+  await expect(dialog.getByText(/Cannot permanently delete account with existing/i)).toBeVisible();
+
+  // 3. Archive Investor A -> succeeds, preserves investments, hides from active list, blocks login
+  await dialog.getByRole("button", { name: "Archive investor" }).click();
+  await expect(page.getByText("Investor archived. Historical records preserved.")).toBeVisible();
+  await expect(page.getByText("ARCHIVED")).toBeVisible();
+
+  // Historical investment remains intact
+  await expect(page.getByText("EB-INV-PW-0001")).toBeVisible();
+  const invRes = await page.request.get(`${process.env.PW_BASE_URL}/api/v1/admin/investments?investor_id=${ids.investorAId}`);
+  expect(invRes.status()).toBe(200);
+  expect((await invRes.json()).data.length).toBeGreaterThan(0);
+
+  // Archived investor cannot receive a password reset link
+  await expect(page.getByRole("button", { name: /Send password reset link|Resend invitation/ })).toBeDisabled();
+
+  // Hidden from default active investor list, visible with "Show archived"
+  await page.goto("/admin/investors");
+  await expect(page.getByRole("link", { name: "Synthetic Investor A" })).toHaveCount(0);
+  await page.getByLabel("Show archived").check();
+  await expect(page.getByRole("link", { name: "Synthetic Investor A" })).toBeVisible();
+
+  // Archived investor cannot log in
+  const investorContext = await browser.newContext();
+  const investorPage = await investorContext.newPage();
+  await investorPage.goto("/investors/login");
+  const invForm = investorPage.getByRole("form", { name: "Investor sign in" });
+  await invForm.getByLabel("Email").fill(investorEmail);
+  await invForm.locator('input[autocomplete="current-password"]').fill(testPassword);
+  await invForm.getByRole("button", { name: "Sign in" }).click();
+  await expect(investorPage.getByRole("alert")).toBeVisible();
+  await investorContext.close();
+
+  // 4. Restore Investor A so seeded investor remains active for subsequent tests
+  await page.goto(`/admin/investors/${ids.investorAId}`);
+  await page.getByRole("button", { name: "Restore investor" }).click();
+  const restoreDialog = page.getByRole("dialog", { name: /Restore Synthetic Investor A/i });
+  await restoreDialog.getByRole("button", { name: "Restore investor" }).click();
+  await expect(page.getByText("Investor account restored.")).toBeVisible();
+
+  // 5. Create a brand-new investor with zero financial history and permanently delete them
+  const tempEmail = `temp-investor-${Date.now()}@example.com`;
+  await page.goto("/admin/investors");
+  await page.getByRole("button", { name: "New investor" }).click();
+  const createDialog = page.getByRole("dialog", { name: "New investor account" });
+  await createDialog.getByLabel("Full name").fill("Temporary Empty Investor");
+  await createDialog.getByLabel("Sign-in email").fill(tempEmail);
+  await createDialog.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("dialog", { name: "Invitation link" })).toBeVisible();
+  await page.getByRole("button", { name: "Done" }).click();
+
+  await page.getByRole("link", { name: "Temporary Empty Investor" }).click();
+  await expect(page.getByRole("heading", { name: "Temporary Empty Investor" })).toBeVisible();
+  await page.getByRole("button", { name: "Archive / Delete" }).click();
+  const deleteDialog = page.getByRole("dialog", { name: /Archive or delete Temporary Empty Investor/i });
+  await deleteDialog.getByLabel(/Type "Temporary Empty Investor" to confirm/).fill("Temporary Empty Investor");
+  await deleteDialog.getByRole("button", { name: "Delete permanently" }).click();
+  await page.waitForURL(/\/admin\/investors$/);
+  await expect(page.getByRole("link", { name: "Temporary Empty Investor" })).toHaveCount(0);
+
+  // Confirm archive, restore, and delete operations were audit-logged
+  const auditRes = await page.request.get(`${process.env.PW_BASE_URL}/api/v1/admin/audit-logs?entity_table=portal_users&limit=20`);
+  expect(auditRes.status()).toBe(200);
+  const actions = ((await auditRes.json()).data.items as Array<{ action: string }>).map((i) => i.action);
+  expect(actions).toContain("INVESTOR_ACCOUNT_ARCHIVED");
+  expect(actions).toContain("INVESTOR_ACCOUNT_RESTORED");
+  expect(actions).toContain("INVESTOR_ACCOUNT_DELETED");
+
+  await adminContext.close();
 });

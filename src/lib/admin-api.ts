@@ -131,6 +131,7 @@ export async function apiLogin(credentials: LoginCredentials): Promise<{
     body: JSON.stringify({
       email: credentials.email.trim(),
       password: credentials.password,
+      remember_me: Boolean(credentials.rememberMe),
     }),
   });
 

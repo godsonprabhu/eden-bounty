@@ -17,6 +17,10 @@ class LoginRequest(BaseModel):
 
     email: EmailStr = Field(..., description="Corporate administrator email address")
     password: str = Field(..., min_length=1, description="Account password")
+    remember_me: bool = Field(
+        default=False,
+        description="When true, persists the admin session cookie across browser restarts",
+    )
 
 
 class AdminUserPublic(BaseModel):

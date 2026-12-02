@@ -41,25 +41,15 @@ function AdminLoginForm() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string | undefined>>({});
-  const [testCreds, setTestCreds] = useState<{
+  const [testCreds] = useState<{
     customer?: { email: string; password: string };
     investor?: { email: string; password: string };
     admin?: { email: string; password: string };
   } | null>(null);
-
-  useEffect(() => {
-    fetch("/api/auth/test-credentials")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data && (data.customer || data.admin || data.investor)) {
-          setTestCreds(data);
-        }
-      })
-      .catch(() => undefined);
-  }, []);
 
   const emailId = useId();
   const passwordId = useId();
@@ -78,14 +68,14 @@ function AdminLoginForm() {
   useEffect(() => {
     if (isLoading || isAuthenticated) return;
     let active = true;
-    api("/customer/me")
-      .then(() => active && router.replace("/account"))
-      .catch(() => {
-        if (!active) return;
-        api("/investor/me")
-          .then(() => active && router.replace("/investors/portal"))
-          .catch(() => undefined);
-      });
+    Promise.allSettled([api("/customer/me"), api("/investor/me")]).then(([custRes, invRes]) => {
+      if (!active) return;
+      if (custRes.status === "fulfilled") {
+        router.replace("/account");
+      } else if (invRes.status === "fulfilled") {
+        router.replace("/investors/portal");
+      }
+    });
     return () => {
       active = false;
     };
@@ -130,7 +120,7 @@ function AdminLoginForm() {
 
     setIsSubmitting(true);
     try {
-      const result = await login({ email: email.trim(), password });
+      const result = await login({ email: email.trim(), password, rememberMe });
       if (result.accountType === "CUSTOMER") {
         toast.success("Signed in. Welcome to your account.");
         router.replace(result.redirectTo || "/account");
@@ -334,6 +324,17 @@ function AdminLoginForm() {
           </div>
           <FormFieldError id={`${passwordId}-error`} error={fieldErrors.password} />
         </div>
+
+        <label className="flex items-center gap-2.5 text-xs text-ink-muted cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={rememberMe}
+            disabled={isSubmitting || !isOnline}
+            onChange={(e) => setRememberMe(e.target.checked)}
+            className="h-4 w-4 accent-[var(--eb-brand)] rounded-[2px] border-line-strong"
+          />
+          <span>Keep me signed in on this device</span>
+        </label>
 
         <button
           type="submit"

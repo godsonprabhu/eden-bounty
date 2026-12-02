@@ -7,6 +7,8 @@ Endpoints:
 - GET  /api/v1/auth/me
 """
 
+import asyncio
+import time
 import urllib.parse
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
@@ -105,6 +107,7 @@ async def login(
     - Secure HttpOnly session cookie creation.
     - Per-session CSRF token generation.
     """
+    t_start = time.perf_counter()
     # 1. Validate request origin if browser supplied Origin/Referer
     validate_request_origin(request)
 
@@ -116,6 +119,7 @@ async def login(
     client_throttled = await login_failure_throttle.is_blocked_for_account(request, normalized_email)
 
     # 3. Query user with row-level lock to prevent concurrent attempt race conditions
+    t_db0 = time.perf_counter()
     stmt = (
         select(AdminUser)
         .options(selectinload(AdminUser.roles))
@@ -124,6 +128,7 @@ async def login(
     )
     result = await db.execute(stmt)
     user = result.scalar_one_or_none()
+    t_db1 = time.perf_counter()
 
     now = datetime.now(UTC)
 
@@ -175,13 +180,13 @@ async def login(
 
     # 5. Handle deactivated or soft-deleted user
     if not user.is_active or user.deleted_at is not None:
-        verify_dummy_password()
+        await asyncio.to_thread(verify_dummy_password)
         await reject("inactive")
 
     # 6. Account-wide lockout (failures from any address)
     if user.locked_until:
         if user.locked_until > now:
-            verify_dummy_password()
+            await asyncio.to_thread(verify_dummy_password)
             await reject("account_locked")
         # Lockout period expired; reset counters for this attempt
         user.locked_until = None
@@ -190,11 +195,13 @@ async def login(
     # 7. This client address has used up its attempts for this account: refuse without touching
     #    the account-wide counter, so a single attacker cannot lock the real administrator out.
     if client_throttled:
-        verify_dummy_password()
+        await asyncio.to_thread(verify_dummy_password)
         await reject("client_throttled")
 
-    # 8. Verify password with Argon2id
-    is_valid = verify_password(login_data.password, user.password_hash)
+    # 8. Verify password with Argon2id (offloaded to threadpool to keep event loop responsive)
+    t_pw0 = time.perf_counter()
+    is_valid = await asyncio.to_thread(verify_password, login_data.password, user.password_hash)
+    t_pw1 = time.perf_counter()
 
     if not is_valid:
         user.failed_login_attempts += 1
@@ -214,7 +221,12 @@ async def login(
     raw_session_token = generate_session_token()
     session_digest = hash_session_token(raw_session_token)
     csrf_token = generate_csrf_token()
-    expires_at = now + timedelta(seconds=settings.SESSION_MAX_AGE_SECONDS)
+    session_ttl = (
+        settings.SESSION_REMEMBER_MAX_AGE_SECONDS
+        if login_data.remember_me
+        else settings.SESSION_MAX_AGE_SECONDS
+    )
+    expires_at = now + timedelta(seconds=session_ttl)
 
     # Extract client metadata
     client_ip = request.client.host if request.client else None
@@ -234,16 +246,25 @@ async def login(
     db.add(new_session)
     await db.commit()
 
-    # 10. Configure HttpOnly session cookie
-    response.set_cookie(
-        key=settings.SESSION_COOKIE_NAME,
-        value=raw_session_token,
-        max_age=settings.SESSION_MAX_AGE_SECONDS,
-        expires=expires_at,
-        path=settings.SESSION_COOKIE_PATH,
-        secure=settings.session_cookie_secure,
-        httponly=settings.SESSION_COOKIE_HTTPONLY,
-        samesite=settings.SESSION_COOKIE_SAMESITE,
+    # 10. Configure HttpOnly session cookie (browser-session-only by default; persistent only if remember_me=True)
+    cookie_kwargs: dict[str, object] = {
+        "key": settings.SESSION_COOKIE_NAME,
+        "value": raw_session_token,
+        "path": settings.SESSION_COOKIE_PATH,
+        "secure": settings.session_cookie_secure,
+        "httponly": settings.SESSION_COOKIE_HTTPONLY,
+        "samesite": settings.SESSION_COOKIE_SAMESITE,
+    }
+    if login_data.remember_me:
+        cookie_kwargs["max_age"] = session_ttl
+        cookie_kwargs["expires"] = expires_at
+    response.set_cookie(**cookie_kwargs)
+
+    t_end = time.perf_counter()
+    response.headers["Server-Timing"] = (
+        f"db;dur={(t_db1 - t_db0) * 1000:.1f}, "
+        f"argon2;dur={(t_pw1 - t_pw0) * 1000:.1f}, "
+        f"total;dur={(t_end - t_start) * 1000:.1f}"
     )
 
     role_ids = [role.id for role in user.roles]

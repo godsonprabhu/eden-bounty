@@ -18,6 +18,7 @@ const COPY = {
 const EMPTY_FORM = { email: "", full_name: "", company_name: "", contact_number: "", country: "" };
 
 export function accountStatus(u: PortalUserAdmin): string {
+  if (u.archived_at) return "ARCHIVED";
   if (!u.is_active) return "INACTIVE";
   if (u.locked_until && new Date(u.locked_until) > new Date()) return "LOCKED";
   if (u.invitation_pending) return "INVITED";
@@ -30,8 +31,13 @@ export function AccountsList({ role }: { role: PortalRole }) {
   const { toast } = useToast();
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
+  const [showArchived, setShowArchived] = useState(false);
   const allowed = role === "CUSTOMER" || isSuperAdmin;
-  const users = useResource<PortalUserAdmin[]>(allowed ? `/admin/portal-users?role=${role}${query ? `&search=${encodeURIComponent(query)}` : ""}` : null);
+  const users = useResource<PortalUserAdmin[]>(
+    allowed
+      ? `/admin/portal-users?role=${role}${query ? `&search=${encodeURIComponent(query)}` : ""}${showArchived ? "&include_archived=true" : ""}`
+      : null
+  );
 
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -78,6 +84,15 @@ export function AccountsList({ role }: { role: PortalRole }) {
           className="mb-5 flex flex-wrap items-end gap-2"
         >
           <Field label={`Search ${copy.plural.toLowerCase()}`} placeholder="Name, email or company" value={search} onChange={(e) => setSearch(e.target.value)} className="min-w-0 flex-1 basis-56" />
+          <label className="flex min-h-10 items-center gap-2 px-2 text-xs text-ink-muted cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={showArchived}
+              onChange={(e) => setShowArchived(e.target.checked)}
+              className="h-4 w-4 accent-[var(--eb-brand)] rounded-[2px] border-line-strong"
+            />
+            <span>Show archived</span>
+          </label>
           <Button type="submit" variant="ghost"><Search className="h-3.5 w-3.5" aria-hidden="true" /> Search</Button>
         </form>
         <Resource state={users} isEmpty={(d) => d.length === 0} empty={<Empty title={query ? "No accounts match your search" : `No ${copy.singular} accounts yet`}>{!query && `Create the first ${copy.singular} account with the button above.`}</Empty>}>

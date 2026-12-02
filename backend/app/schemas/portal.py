@@ -260,6 +260,7 @@ class InvestorUpdateOut(_Out):
 # ---------------------------------------------------------------- admin: accounts
 class PortalUserAdminOut(PortalUserPublic):
     is_active: bool
+    archived_at: datetime | None = None
     # True until the account holder sets their own password from an invitation link.
     invitation_pending: bool = False
     last_login_at: datetime | None = None

@@ -5,7 +5,7 @@ Adheres strictly to C13-security-design.md v2.1.0 and C13-api-specification.md v
 """
 
 from collections.abc import AsyncGenerator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from urllib.parse import urlparse
 
@@ -14,7 +14,7 @@ from app.core.security import constant_time_compare, hash_session_token
 from app.db.session import AsyncSessionLocal
 from app.models.admin import AdminSession, AdminUser
 from fastapi import Cookie, Depends, Header, HTTPException, Request, status
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -124,18 +124,27 @@ async def get_current_session_and_user(
             detail="Invalid or unrecognized session",
         )
 
-    # Verify session expiration
+    # Verify absolute session expiration
     if admin_session.expires_at <= now:
-        await db.delete(admin_session)
+        await db.execute(delete(AdminSession).where(AdminSession.id == admin_session.id))
         await db.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Session has expired. Please log in again.",
         )
 
+    # Verify idle session expiration
+    if (now - admin_session.last_activity_at) > timedelta(seconds=settings.SESSION_IDLE_TIMEOUT_SECONDS):
+        await db.execute(delete(AdminSession).where(AdminSession.id == admin_session.id))
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session expired due to inactivity. Please log in again.",
+        )
+
     user = admin_session.admin_user
     if not user:
-        await db.delete(admin_session)
+        await db.execute(delete(AdminSession).where(AdminSession.id == admin_session.id))
         await db.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -144,7 +153,7 @@ async def get_current_session_and_user(
 
     # Check account active and soft-deleted status
     if not user.is_active or user.deleted_at is not None:
-        await db.delete(admin_session)
+        await db.execute(delete(AdminSession).where(AdminSession.id == admin_session.id))
         await db.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -153,16 +162,26 @@ async def get_current_session_and_user(
 
     # Check account lockout
     if user.locked_until and user.locked_until > now:
-        await db.delete(admin_session)
+        await db.execute(delete(AdminSession).where(AdminSession.id == admin_session.id))
         await db.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Administrator account is temporarily locked.",
         )
 
-    # Update session last activity timestamp
-    admin_session.last_activity_at = now
-    await db.commit()
+    # Throttle last_activity_at writes atomically; expires_at > now ensures an expired session cannot be revived
+    if (now - admin_session.last_activity_at).total_seconds() >= settings.SESSION_ACTIVITY_UPDATE_INTERVAL_SECONDS:
+        activity_cutoff = now - timedelta(seconds=settings.SESSION_ACTIVITY_UPDATE_INTERVAL_SECONDS)
+        await db.execute(
+            update(AdminSession)
+            .where(
+                AdminSession.id == admin_session.id,
+                AdminSession.expires_at > now,
+                AdminSession.last_activity_at <= activity_cutoff,
+            )
+            .values(last_activity_at=now)
+        )
+        await db.commit()
 
     return admin_session, user
 
@@ -275,11 +294,12 @@ def portal_auth(role: str):
             session.expires_at <= now
             or user is None
             or not user.is_active
+            or user.archived_at is not None
             or user.email_verified_at is None
             or (user.locked_until is not None and user.locked_until > now)
         )
         if invalid:
-            await db.delete(session)
+            await db.execute(delete(PortalSession).where(PortalSession.id == session.id))
             await db.commit()
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session is no longer valid")
 
@@ -287,8 +307,18 @@ def portal_auth(role: str):
             # Wrong area for this account. The session is left intact; access is simply refused.
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This account cannot access this area")
 
-        session.last_activity_at = now
-        await db.commit()
+        if (now - session.last_activity_at).total_seconds() >= settings.SESSION_ACTIVITY_UPDATE_INTERVAL_SECONDS:
+            activity_cutoff = now - timedelta(seconds=settings.SESSION_ACTIVITY_UPDATE_INTERVAL_SECONDS)
+            await db.execute(
+                update(PortalSession)
+                .where(
+                    PortalSession.id == session.id,
+                    PortalSession.expires_at > now,
+                    PortalSession.last_activity_at <= activity_cutoff,
+                )
+                .values(last_activity_at=now)
+            )
+            await db.commit()
         return session, user
 
     return dependency

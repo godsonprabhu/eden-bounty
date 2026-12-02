@@ -2,7 +2,8 @@
 
 import { useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { ArrowLeft, Download, Plus, Upload } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Archive, ArrowLeft, Download, Plus, RotateCcw, Trash2, Upload } from "lucide-react";
 import { businessDivisions } from "@/data/divisions";
 import { apiUrl } from "@/lib/api";
 import { useToast } from "@/hooks/useToast";
@@ -20,6 +21,7 @@ const BASE = { CUSTOMER: "/admin/customers", INVESTOR: "/admin/investors" } as c
 const today = () => new Date().toISOString().slice(0, 10);
 
 export function AccountDetail({ role, id }: { role: PortalRole; id: string }) {
+  const router = useRouter();
   const { send, isSuperAdmin } = useAdminApi();
   const { toast } = useToast();
   const allowed = role === "CUSTOMER" || isSuperAdmin;
@@ -27,6 +29,8 @@ export function AccountDetail({ role, id }: { role: PortalRole; id: string }) {
 
   const [edit, setEdit] = useState<null | { full_name: string; company_name: string; contact_number: string; country: string }>(null);
   const [confirmToggle, setConfirmToggle] = useState(false);
+  const [archiveMode, setArchiveMode] = useState<null | "archive" | "delete" | "restore">(null);
+  const [confirmName, setConfirmName] = useState("");
   const [linkOpen, setLinkOpen] = useState(false);
   const [issued, setIssued] = useState<PasswordLink | null>(null);
   const [orderOpen, setOrderOpen] = useState(false);
@@ -68,9 +72,26 @@ export function AccountDetail({ role, id }: { role: PortalRole; id: string }) {
                 actions={
                   <>
                     <StatusBadge status={accountStatus(u)} />
-                    <Button variant="ghost" onClick={() => { setError(null); setEdit({ full_name: u.full_name, company_name: u.company_name ?? "", contact_number: u.contact_number ?? "", country: u.country ?? "" }); }}>Edit</Button>
-                    <Button variant="ghost" onClick={() => { setError(null); setLinkOpen(true); }} disabled={!u.is_active}>{u.invitation_pending ? "Resend invitation" : "Send password reset link"}</Button>
-                    <Button variant={u.is_active ? "danger" : "primary"} onClick={() => { setError(null); setConfirmToggle(true); }}>{u.is_active ? "Deactivate" : "Activate"}</Button>
+                    <Button variant="ghost" onClick={() => { setError(null); setEdit({ full_name: u.full_name, company_name: u.company_name ?? "", contact_number: u.contact_number ?? "", country: u.country ?? "" }); }} disabled={!!u.archived_at}>Edit</Button>
+                    <Button variant="ghost" onClick={() => { setError(null); setLinkOpen(true); }} disabled={!u.is_active || !!u.archived_at}>{u.invitation_pending ? "Resend invitation" : "Send password reset link"}</Button>
+                    {!u.archived_at && (
+                      <Button variant={u.is_active ? "danger" : "primary"} onClick={() => { setError(null); setConfirmToggle(true); }}>{u.is_active ? "Deactivate" : "Activate"}</Button>
+                    )}
+                    {role === "INVESTOR" && !u.archived_at && (
+                      <Button variant="danger" onClick={() => { setError(null); setConfirmName(""); setArchiveMode("archive"); }}>
+                        <Archive className="h-3.5 w-3.5" aria-hidden="true" /> Archive / Delete
+                      </Button>
+                    )}
+                    {role === "INVESTOR" && !!u.archived_at && (
+                      <>
+                        <Button variant="primary" onClick={() => { setError(null); setConfirmName(""); setArchiveMode("restore"); }}>
+                          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> Restore investor
+                        </Button>
+                        <Button variant="danger" onClick={() => { setError(null); setConfirmName(""); setArchiveMode("delete"); }}>
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Delete permanently
+                        </Button>
+                      </>
+                    )}
                   </>
                 }
               />
@@ -190,6 +211,107 @@ export function AccountDetail({ role, id }: { role: PortalRole; id: string }) {
                 onClose={() => setConfirmToggle(false)}
                 onConfirm={() => void run(() => send(`/admin/portal-users/${u.id}`, "PATCH", { is_active: !u.is_active }), u.is_active ? "Account deactivated." : "Account activated.", () => setConfirmToggle(false))}
               />
+
+              <Dialog
+                open={archiveMode !== null}
+                title={
+                  archiveMode === "restore"
+                    ? `Restore ${u.full_name}?`
+                    : archiveMode === "delete"
+                      ? `Permanently delete ${u.full_name}?`
+                      : `Archive or delete ${u.full_name}`
+                }
+                onClose={() => setArchiveMode(null)}
+                busy={busy}
+              >
+                {archiveMode === "restore" ? (
+                  <div className="space-y-4">
+                    <p className="text-sm leading-relaxed text-ink-muted">
+                      Restoring <strong>{u.full_name}</strong> returns this investor to active investor lists and allows them to sign in again. All historical investments, documents, and audit records remain intact.
+                    </p>
+                    <FormError message={error} />
+                    <div className="flex justify-end gap-2">
+                      <Button variant="ghost" onClick={() => setArchiveMode(null)} disabled={busy}>Cancel</Button>
+                      <Button
+                        busy={busy}
+                        onClick={() =>
+                          void run(
+                            () => send(`/admin/portal-users/${u.id}/restore`, "POST"),
+                            "Investor account restored.",
+                            () => setArchiveMode(null)
+                          )
+                        }
+                      >
+                        Restore investor
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    <div className="rounded border border-line bg-panel p-3.5 text-xs leading-relaxed text-ink-muted space-y-2">
+                      <p>
+                        <strong className="text-ink">Archive (recommended):</strong> Immediately signs{" "}
+                        <strong>{u.full_name}</strong> out, blocks portal login, and hides them from active investor lists while{" "}
+                        <strong className="text-ink">preserving all historical investments, documents, dividends, and audit logs</strong>. Archived investors can be restored later.
+                      </p>
+                      <p>
+                        <strong className="text-ink">Permanent deletion:</strong> Only permitted when the investor has no historical investments, documents, dividends, kit documents, updates, or comments. Accounts with financial or protected records cannot be permanently deleted.
+                      </p>
+                    </div>
+
+                    <Field
+                      label={`Type "${u.full_name}" to confirm`}
+                      placeholder={u.full_name}
+                      value={confirmName}
+                      onChange={(e) => setConfirmName(e.target.value)}
+                    />
+                    <FormError message={error} />
+
+                    <div className="flex flex-wrap justify-end gap-2">
+                      <Button variant="ghost" onClick={() => setArchiveMode(null)} disabled={busy}>Cancel</Button>
+                      {!u.archived_at && (
+                        <Button
+                          variant="danger"
+                          busy={busy}
+                          disabled={confirmName.trim() !== u.full_name.trim()}
+                          onClick={() =>
+                            void run(
+                              () => send(`/admin/portal-users/${u.id}/archive`, "POST"),
+                              "Investor archived. Historical records preserved.",
+                              () => setArchiveMode(null)
+                            )
+                          }
+                        >
+                          Archive investor
+                        </Button>
+                      )}
+                      <Button
+                        variant="danger"
+                        busy={busy}
+                        disabled={confirmName.trim() !== u.full_name.trim()}
+                        onClick={() =>
+                          void (async () => {
+                            setError(null);
+                            setBusy(true);
+                            try {
+                              await send(`/admin/portal-users/${u.id}`, "DELETE");
+                              toast.success("Investor permanently deleted.");
+                              setArchiveMode(null);
+                              router.replace(BASE[role]);
+                            } catch (err) {
+                              setError(errorText(err));
+                            } finally {
+                              setBusy(false);
+                            }
+                          })()
+                        }
+                      >
+                        Delete permanently
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </Dialog>
             </>
           )
         }

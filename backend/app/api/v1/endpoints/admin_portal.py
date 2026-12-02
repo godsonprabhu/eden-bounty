@@ -39,7 +39,11 @@ from app.models.portal import (
     PORTAL_ROLE_INVESTOR,
     PORTAL_ROLES,
     Investment,
+    InvestorAlertPreference,
+    InvestorComment,
+    InvestorDividend,
     InvestorDocument,
+    InvestorKitDocument,
     InvestorUpdate,
     Order,
     OrderStatusHistory,
@@ -63,6 +67,7 @@ from app.schemas.portal import (
     InvestmentOut,
     InvestmentUpdateIn,
     InvestorDocumentOut,
+    Message,
     InvestorUpdateIn,
     InvestorUpdateOut,
     InvestorUpdatePatchIn,
@@ -157,7 +162,15 @@ async def _get_division(db: AsyncSession, division_id: str) -> Division:
 @router.get("/dashboard/portal-summary", response_model=Envelope[PortalSummary], dependencies=READ)
 async def portal_summary(db: Db, admin: Admin) -> Envelope[PortalSummary]:
     """Totals for customers, investors, enquiries and orders. Investment figures only for SUPER_ADMIN."""
-    role_counts = dict((await db.execute(select(PortalUser.role, func.count()).group_by(PortalUser.role))).all())
+    role_counts = dict(
+        (
+            await db.execute(
+                select(PortalUser.role, func.count())
+                .where(PortalUser.archived_at.is_(None))
+                .group_by(PortalUser.role)
+            )
+        ).all()
+    )
     order_counts = dict((await db.execute(select(Order.status, func.count()).group_by(Order.status))).all())
     total_enquiries = (await db.execute(select(func.count()).select_from(Enquiry).where(Enquiry.deleted_at.is_(None)))).scalar_one()
 
@@ -201,12 +214,16 @@ async def list_portal_users(
     admin: Admin,
     role: Annotated[str, Query(description="CUSTOMER or INVESTOR")],
     search: Annotated[str | None, Query(max_length=100)] = None,
+    include_archived: Annotated[bool, Query()] = False,
 ) -> Envelope[list[PortalUserAdminOut]]:
     role = role.strip().upper()
     if role not in PORTAL_ROLES:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="role must be CUSTOMER or INVESTOR")
     _require_role_access(admin, role)
-    stmt = select(PortalUser).where(PortalUser.role == role).order_by(PortalUser.created_at.desc())
+    stmt = select(PortalUser).where(PortalUser.role == role)
+    if not include_archived:
+        stmt = stmt.where(PortalUser.archived_at.is_(None))
+    stmt = stmt.order_by(PortalUser.created_at.desc())
     if search and search.strip():
         like = f"%{search.strip().lower()}%"
         stmt = stmt.where(
@@ -364,6 +381,8 @@ async def update_portal_user(user_id: UUID, payload: PortalUserUpdateIn, request
     user = await _get_portal_user(db, user_id)
     _require_role_access(admin, user.role)
     changes = payload.model_dump(exclude_unset=True)
+    if user.archived_at is not None and changes.get("is_active") is True:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Restore the archived account before activating it")
     old = {k: getattr(user, k) for k in changes}
     for field, value in changes.items():
         if field == "full_name":
@@ -387,6 +406,115 @@ async def update_portal_user(user_id: UUID, payload: PortalUserUpdateIn, request
     return Envelope(data=PortalUserAdminOut.model_validate(user))
 
 
+@router.post("/portal-users/{user_id}/archive", response_model=Envelope[PortalUserAdminOut], dependencies=WRITE)
+async def archive_portal_user(user_id: UUID, request: Request, db: Db, admin: Admin) -> Envelope[PortalUserAdminOut]:
+    """Archives a customer or investor account without deleting historical financial or audit records."""
+    user = await _get_portal_user(db, user_id)
+    _require_role_access(admin, user.role)
+    if user.archived_at is not None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Account is already archived")
+
+    now = datetime.now(UTC)
+    old = {"is_active": user.is_active, "archived_at": None}
+    user.archived_at = now
+    user.archived_by_admin_id = admin.id
+    user.is_active = False
+
+    await db.execute(delete(PortalSession).where(PortalSession.portal_user_id == user.id))
+    await revoke_outstanding_tokens(db, user)
+    await record_audit_log(
+        db,
+        admin,
+        f"{user.role}_ACCOUNT_ARCHIVED",
+        "portal_users",
+        user.id,
+        old,
+        {"is_active": False, "archived_at": now.isoformat()},
+        request,
+    )
+    await db.commit()
+    await db.refresh(user)
+    return Envelope(data=PortalUserAdminOut.model_validate(user))
+
+
+@router.post("/portal-users/{user_id}/restore", response_model=Envelope[PortalUserAdminOut], dependencies=WRITE)
+async def restore_portal_user(user_id: UUID, request: Request, db: Db, admin: Admin) -> Envelope[PortalUserAdminOut]:
+    """Restores an archived customer or investor account."""
+    user = await _get_portal_user(db, user_id)
+    _require_role_access(admin, user.role)
+    if user.archived_at is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Account is not archived")
+
+    old = {"is_active": user.is_active, "archived_at": user.archived_at.isoformat()}
+    user.archived_at = None
+    user.archived_by_admin_id = None
+    user.is_active = True
+    user.failed_login_attempts = 0
+    user.locked_until = None
+
+    await record_audit_log(
+        db,
+        admin,
+        f"{user.role}_ACCOUNT_RESTORED",
+        "portal_users",
+        user.id,
+        old,
+        {"is_active": True, "archived_at": None},
+        request,
+    )
+    await db.commit()
+    await db.refresh(user)
+    return Envelope(data=PortalUserAdminOut.model_validate(user))
+
+
+@router.delete("/portal-users/{user_id}", response_model=Message, dependencies=WRITE)
+async def delete_portal_user(user_id: UUID, request: Request, db: Db, admin: Admin) -> Message:
+    """Permanently deletes a portal account ONLY when no protected financial or historical records exist."""
+    user = await _get_portal_user(db, user_id)
+    _require_role_access(admin, user.role)
+
+    protected_checks = [
+        ("investments", select(func.count()).select_from(Investment).where(Investment.investor_id == user.id)),
+        ("documents", select(func.count()).select_from(InvestorDocument).where(InvestorDocument.investor_id == user.id)),
+        ("dividends", select(func.count()).select_from(InvestorDividend).where(InvestorDividend.investor_id == user.id)),
+        ("kit documents", select(func.count()).select_from(InvestorKitDocument).where(InvestorKitDocument.investor_id == user.id)),
+        ("updates", select(func.count()).select_from(InvestorUpdate).where(InvestorUpdate.investor_id == user.id)),
+        ("comments", select(func.count()).select_from(InvestorComment).where(InvestorComment.investor_id == user.id)),
+        ("orders", select(func.count()).select_from(Order).where(Order.customer_id == user.id)),
+        ("enquiries", select(func.count()).select_from(Enquiry).where(Enquiry.customer_id == user.id)),
+    ]
+    blocking: list[str] = []
+    for label, stmt in protected_checks:
+        if (await db.execute(stmt)).scalar_one() > 0:
+            blocking.append(label)
+
+    if blocking:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Cannot permanently delete account with existing {', '.join(blocking)}. "
+                "Archive the account instead to preserve historical and financial records."
+            ),
+        )
+
+    await db.execute(delete(PortalSession).where(PortalSession.portal_user_id == user.id))
+    await db.execute(delete(PortalAuthToken).where(PortalAuthToken.portal_user_id == user.id))
+    await db.execute(delete(InvestorAlertPreference).where(InvestorAlertPreference.investor_id == user.id))
+    await record_audit_log(
+        db,
+        admin,
+        f"{user.role}_ACCOUNT_DELETED",
+        "portal_users",
+        user.id,
+        {"email": user.email, "role": user.role, "full_name": user.full_name},
+        None,
+        request,
+    )
+    await db.delete(user)
+    await db.commit()
+    return Message(message="Account permanently deleted.")
+
+
 @router.post("/portal-users/{user_id}/password-link", response_model=Envelope[PasswordLinkOut], dependencies=WRITE)
 async def issue_password_link(user_id: UUID, request: Request, response: Response, db: Db, admin: Admin) -> Envelope[PasswordLinkOut]:
     """Issues a fresh invitation (account has no password yet) or password-reset link.
@@ -399,6 +527,8 @@ async def issue_password_link(user_id: UUID, request: Request, response: Respons
     is returned here once for the administrator to pass on over a trusted channel."""
     user = await _get_portal_user(db, user_id)
     _require_role_access(admin, user.role)
+    if user.archived_at is not None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Restore the archived account before sending it a link")
     if not user.is_active:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Activate the account before sending it a link")
     purpose = TOKEN_PURPOSE_INVITE if user.invitation_pending else TOKEN_PURPOSE_RESET
@@ -425,6 +555,8 @@ async def issue_verification_link(
     production email mode, the link is dispatched via SMTP."""
     user = await _get_portal_user(db, user_id)
     _require_role_access(admin, user.role)
+    if user.archived_at is not None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Restore the archived account before sending it a link")
     if not user.is_active:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Activate the account before sending it a link")
     if user.email_verified_at is not None:
@@ -473,6 +605,115 @@ async def verify_portal_user(
     await db.commit()
     await db.refresh(user)
     return Envelope(data=PortalUserAdminOut.model_validate(user))
+
+
+@router.post("/portal-users/{user_id}/archive", response_model=Envelope[PortalUserAdminOut], dependencies=WRITE)
+async def archive_portal_user(user_id: UUID, request: Request, db: Db, admin: Admin) -> Envelope[PortalUserAdminOut]:
+    """Archives a customer or investor account without deleting historical financial or audit records."""
+    user = await _get_portal_user(db, user_id)
+    _require_role_access(admin, user.role)
+    if user.archived_at is not None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Account is already archived")
+
+    now = datetime.now(UTC)
+    old = {"is_active": user.is_active, "archived_at": None}
+    user.archived_at = now
+    user.archived_by_admin_id = admin.id
+    user.is_active = False
+
+    await db.execute(delete(PortalSession).where(PortalSession.portal_user_id == user.id))
+    await revoke_outstanding_tokens(db, user)
+    await record_audit_log(
+        db,
+        admin,
+        f"{user.role}_ACCOUNT_ARCHIVED",
+        "portal_users",
+        user.id,
+        old,
+        {"is_active": False, "archived_at": now.isoformat()},
+        request,
+    )
+    await db.commit()
+    await db.refresh(user)
+    return Envelope(data=PortalUserAdminOut.model_validate(user))
+
+
+@router.post("/portal-users/{user_id}/restore", response_model=Envelope[PortalUserAdminOut], dependencies=WRITE)
+async def restore_portal_user(user_id: UUID, request: Request, db: Db, admin: Admin) -> Envelope[PortalUserAdminOut]:
+    """Restores an archived customer or investor account."""
+    user = await _get_portal_user(db, user_id)
+    _require_role_access(admin, user.role)
+    if user.archived_at is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Account is not archived")
+
+    old = {"is_active": user.is_active, "archived_at": user.archived_at.isoformat()}
+    user.archived_at = None
+    user.archived_by_admin_id = None
+    user.is_active = True
+    user.failed_login_attempts = 0
+    user.locked_until = None
+
+    await record_audit_log(
+        db,
+        admin,
+        f"{user.role}_ACCOUNT_RESTORED",
+        "portal_users",
+        user.id,
+        old,
+        {"is_active": True, "archived_at": None},
+        request,
+    )
+    await db.commit()
+    await db.refresh(user)
+    return Envelope(data=PortalUserAdminOut.model_validate(user))
+
+
+@router.delete("/portal-users/{user_id}", response_model=Message, dependencies=WRITE)
+async def delete_portal_user(user_id: UUID, request: Request, db: Db, admin: Admin) -> Message:
+    """Permanently deletes a portal account ONLY when no protected financial or historical records exist."""
+    user = await _get_portal_user(db, user_id)
+    _require_role_access(admin, user.role)
+
+    protected_checks = [
+        ("investments", select(func.count()).select_from(Investment).where(Investment.investor_id == user.id)),
+        ("documents", select(func.count()).select_from(InvestorDocument).where(InvestorDocument.investor_id == user.id)),
+        ("dividends", select(func.count()).select_from(InvestorDividend).where(InvestorDividend.investor_id == user.id)),
+        ("kit documents", select(func.count()).select_from(InvestorKitDocument).where(InvestorKitDocument.investor_id == user.id)),
+        ("updates", select(func.count()).select_from(InvestorUpdate).where(InvestorUpdate.investor_id == user.id)),
+        ("comments", select(func.count()).select_from(InvestorComment).where(InvestorComment.investor_id == user.id)),
+        ("orders", select(func.count()).select_from(Order).where(Order.customer_id == user.id)),
+        ("enquiries", select(func.count()).select_from(Enquiry).where(Enquiry.customer_id == user.id)),
+    ]
+    blocking: list[str] = []
+    for label, stmt in protected_checks:
+        if (await db.execute(stmt)).scalar_one() > 0:
+            blocking.append(label)
+
+    if blocking:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Cannot permanently delete account with existing {', '.join(blocking)}. "
+                "Archive the account instead to preserve historical and financial records."
+            ),
+        )
+
+    await db.execute(delete(PortalSession).where(PortalSession.portal_user_id == user.id))
+    await db.execute(delete(PortalAuthToken).where(PortalAuthToken.portal_user_id == user.id))
+    await db.execute(delete(InvestorAlertPreference).where(InvestorAlertPreference.investor_id == user.id))
+    await record_audit_log(
+        db,
+        admin,
+        f"{user.role}_ACCOUNT_DELETED",
+        "portal_users",
+        user.id,
+        {"email": user.email, "role": user.role, "full_name": user.full_name},
+        None,
+        request,
+    )
+    await db.delete(user)
+    await db.commit()
+    return Message(message="Account permanently deleted.")
 
 
 # ============================================================================== enquiry <-> customer
@@ -750,6 +991,8 @@ async def list_investments(db: Db, investor_id: UUID | None = None) -> Envelope[
 @router.post("/investments", response_model=Envelope[AdminInvestmentOut], status_code=status.HTTP_201_CREATED, dependencies=SUPER_WRITE)
 async def create_investment(payload: InvestmentCreateIn, request: Request, db: Db, admin: Admin) -> Envelope[AdminInvestmentOut]:
     investor = await _get_portal_user(db, payload.investor_id, PORTAL_ROLE_INVESTOR)
+    if investor.archived_at is not None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot record an investment for an archived investor")
     await _get_division(db, payload.division_id)
     investment = Investment(
         reference_number=_reference("INV"),
@@ -804,6 +1047,8 @@ async def upload_investor_document(
     """Uploads a PDF for one investor. The request body is the raw file. The document is stored
     privately and stays unpublished (invisible to the investor) until explicitly published."""
     investor = await _get_portal_user(db, investor_id, PORTAL_ROLE_INVESTOR)
+    if investor.archived_at is not None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot upload a document for an archived investor")
     try:
         category = document_category(category)
     except ValueError as exc:

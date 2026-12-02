@@ -22,22 +22,11 @@ export default function InvestorLoginPage() {
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [testCreds, setTestCreds] = useState<{
+  const [testCreds] = useState<{
     customer?: { email: string; password: string };
     investor?: { email: string; password: string };
     admin?: { email: string; password: string };
   } | null>(null);
-
-  useEffect(() => {
-    fetch("/api/auth/test-credentials")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data && data.investor) {
-          setTestCreds(data);
-        }
-      })
-      .catch(() => undefined);
-  }, []);
 
   // Already signed in as an investor: go straight to the dashboard.
   useEffect(() => {
