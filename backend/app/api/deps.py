@@ -32,20 +32,50 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
 def validate_request_origin(request: Request) -> None:
     """Validates that incoming state-changing requests originate from an allowed origin.
 
-    Checks Origin header or fallback Referer header against settings.CORS_ORIGINS.
+    Checks Origin header or fallback Referer header against settings.all_allowed_origins.
     """
     origin = request.headers.get("origin")
     referer = request.headers.get("referer")
 
-    target_origin = origin
-    if not target_origin and referer:
-        parsed = urlparse(referer)
+    target_origin: str | None = None
+    if origin is not None:
+        cleaned_origin = origin.strip()
+        if not cleaned_origin:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Request origin not permitted by security policy",
+            )
+        target_origin = cleaned_origin
+    elif referer:
+        parsed = urlparse(referer.strip())
+        if not parsed.scheme or not parsed.netloc:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Request origin not permitted by security policy",
+            )
         target_origin = f"{parsed.scheme}://{parsed.netloc}"
 
     if target_origin:
+        parsed_target = urlparse(target_origin.rstrip("/"))
+        if (
+            not parsed_target.scheme
+            or not parsed_target.netloc
+            or parsed_target.username
+            or parsed_target.password
+            or (parsed_target.path and parsed_target.path != "/")
+            or parsed_target.params
+            or parsed_target.query
+            or parsed_target.fragment
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Request origin not permitted by security policy",
+            )
+
         # Check against allowed CORS origins and authorized preview origin
-        allowed = [o.rstrip("/") for o in settings.all_allowed_origins]
-        if target_origin.rstrip("/") not in allowed:
+        normalized_target = f"{parsed_target.scheme.lower()}://{parsed_target.netloc.lower()}"
+        allowed = [o.strip().rstrip("/").lower() for o in settings.all_allowed_origins]
+        if normalized_target not in allowed:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Request origin not permitted by security policy",

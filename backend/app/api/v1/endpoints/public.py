@@ -13,7 +13,7 @@ import secrets
 from datetime import UTC, datetime
 from typing import Annotated, Any, Final
 
-from app.api.deps import get_db
+from app.api.deps import get_db, validate_request_origin
 from app.core.config import settings
 from app.core.rate_limit import public_rate_limiter
 from app.core.security import hash_session_token
@@ -674,6 +674,7 @@ async def submit_rfq_enquiry(
     response_model=ContactEnquiryEnvelope,
     status_code=status.HTTP_201_CREATED,
     summary="Submit public general corporate contact inquiry",
+    dependencies=[Depends(validate_request_origin)],
 )
 async def submit_general_contact(
     request: Request,

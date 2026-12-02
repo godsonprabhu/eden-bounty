@@ -121,3 +121,38 @@ test("services layout does not overflow a mobile viewport", async ({ page }) => 
   const widths = await page.evaluate(() => ({ document: document.documentElement.scrollWidth, viewport: window.innerWidth }));
   expect(widths.document).toBeLessThanOrEqual(widths.viewport);
 });
+
+test("contact form submits successfully through same-origin proxy and rejects foreign origins", async ({ page, request }) => {
+  await page.goto("/contact");
+  await page.locator('input[name="firstName"]').fill("Ahmad");
+  await page.locator('input[name="lastName"]').fill("Razali");
+  await page.locator('input[name="email"]').fill(`contact-${Date.now()}@example.com`);
+  await page.locator('input[name="company"]').fill("Apex Logistics Sdn Bhd");
+  await page.locator('input[name="country"]').fill("Malaysia");
+  await page.locator('textarea[name="comments"]').fill("Requesting corporate liaison contact for commercial partnership.");
+
+  const submitted = page.waitForResponse((response) =>
+    response.url().includes("/api/v1/public/contact") && response.request().method() === "POST",
+  );
+  await page.getByRole("button", { name: /Send Message/ }).click();
+  const response = await submitted;
+  expect(response.status()).toBe(201);
+
+  const confirmation = page.getByRole("region", { name: "Contact submission confirmation" });
+  await expect(confirmation).toBeVisible();
+  await expect(confirmation).toContainText(/EB-CON-/);
+
+  const rejected = await request.post(`${process.env.PW_BASE_URL}/api/v1/public/contact`, {
+    headers: { Origin: "https://unrelated-attacker.example" },
+    data: {
+      first_name: "Ahmad",
+      last_name: "Razali",
+      email: "ahmad@example.com",
+      company_name: "Apex Logistics Sdn Bhd",
+      country: "Malaysia",
+      comments: "Attempt from an unauthorized origin.",
+    },
+  });
+  expect(rejected.status()).toBe(403);
+  expect((await rejected.json()).detail).toBe("Request origin not permitted by security policy");
+});

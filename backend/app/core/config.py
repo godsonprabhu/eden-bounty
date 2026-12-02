@@ -5,6 +5,8 @@ Aligns with Phase C13 architecture specifications for EDEN BOUNTY Sdn. Bhd.
 
 
 import ipaddress
+import json
+from typing import Annotated
 
 from pydantic import (
     AliasChoices,
@@ -13,7 +15,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 def validate_proxy_entry(entry: str, setting_name: str = "TRUSTED_PROXIES") -> str:
@@ -90,12 +92,13 @@ class Settings(BaseSettings):
     DB_ECHO: bool = Field(default=False, description="Log raw SQL statements")
 
     # CORS Origins
-    CORS_ORIGINS: list[str] = Field(
+    CORS_ORIGINS: Annotated[list[str], NoDecode] = Field(
         default=[
             "http://localhost:3000",
             "http://127.0.0.1:3000",
             "http://localhost:3001",
             "http://127.0.0.1:3001",
+            "https://www.edenbounty.org",
             "https://edenbounty.org",
             "https://eden-bounty-client.vercel.app",
         ],
@@ -105,6 +108,48 @@ class Settings(BaseSettings):
         default=None,
         description="Explicit authorized preview origin (e.g. https://client-review.trycloudflare.com). Wildcards are disallowed.",
     )
+
+    @field_validator("CORS_ORIGINS", mode="before")
+    @classmethod
+    def parse_cors_origins(cls, v: object) -> list[str]:
+        """Parses CORS_ORIGINS from a list, JSON array string, or comma-separated string."""
+        raw_items: list[object]
+        if isinstance(v, list):
+            raw_items = v
+        elif isinstance(v, str):
+            cleaned = v.strip()
+            if not cleaned:
+                return []
+            if cleaned.startswith("["):
+                try:
+                    parsed = json.loads(cleaned)
+                except json.JSONDecodeError as exc:
+                    raise ValueError(
+                        "CORS_ORIGINS must be a valid JSON array or comma-separated list of origins."
+                    ) from exc
+                if not isinstance(parsed, list):
+                    raise ValueError("CORS_ORIGINS JSON value must be a list of origin strings.")
+                raw_items = parsed
+            else:
+                raw_items = cleaned.split(",")
+        else:
+            raise ValueError(
+                f"CORS_ORIGINS must be a list or string of origins, got {type(v).__name__}."
+            )
+
+        origins: list[str] = []
+        for item in raw_items:
+            if not isinstance(item, str):
+                raise ValueError(
+                    f"CORS_ORIGINS entries must be strings, got {type(item).__name__}."
+                )
+            origin = item.strip().rstrip("/")
+            if not origin:
+                continue
+            if "*" in origin:
+                raise ValueError(f"CORS_ORIGINS must not contain wildcards ({origin!r}).")
+            origins.append(origin)
+        return origins
 
     @field_validator("PREVIEW_ORIGIN", mode="after")
     @classmethod
@@ -123,9 +168,9 @@ class Settings(BaseSettings):
     @property
     def all_allowed_origins(self) -> list[str]:
         """All permitted request origins, combining base CORS origins and the authorized preview origin."""
-        origins = [o.rstrip("/") for o in self.CORS_ORIGINS]
+        origins = [o.strip().rstrip("/") for o in self.CORS_ORIGINS if o.strip()]
         if self.PREVIEW_ORIGIN:
-            clean_preview = self.PREVIEW_ORIGIN.rstrip("/")
+            clean_preview = self.PREVIEW_ORIGIN.strip().rstrip("/")
             if clean_preview not in origins:
                 origins.append(clean_preview)
         return origins

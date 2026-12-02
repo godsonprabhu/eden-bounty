@@ -62,3 +62,53 @@ def test_development_is_not_restricted():
 
 def test_prod_alias_enables_secure_cookie():
     assert build(APP_ENV="prod").session_cookie_secure is True
+
+
+def test_default_cors_origins_include_official_and_vercel_domains():
+    s = Settings(_env_file=None, APP_ENV="development")
+    assert "https://www.edenbounty.org" in s.all_allowed_origins
+    assert "https://edenbounty.org" in s.all_allowed_origins
+    assert "https://eden-bounty-client.vercel.app" in s.all_allowed_origins
+
+
+def build_without_cors(**overrides):
+    base = {k: v for k, v in SAFE.items() if k != "CORS_ORIGINS"}
+    return Settings(_env_file=None, **{**base, **overrides})
+
+
+def test_cors_origins_env_accepts_json_and_comma_separated_strings(monkeypatch):
+    monkeypatch.setenv(
+        "CORS_ORIGINS",
+        '["https://www.edenbounty.org/","https://edenbounty.org","https://eden-bounty-client.vercel.app"]',
+    )
+    s_json = build_without_cors()
+    assert s_json.all_allowed_origins == [
+        "https://www.edenbounty.org",
+        "https://edenbounty.org",
+        "https://eden-bounty-client.vercel.app",
+    ]
+
+    monkeypatch.setenv(
+        "CORS_ORIGINS",
+        "https://www.edenbounty.org, https://edenbounty.org/, https://eden-bounty-client.vercel.app",
+    )
+    s_csv = build_without_cors()
+    assert s_csv.all_allowed_origins == [
+        "https://www.edenbounty.org",
+        "https://edenbounty.org",
+        "https://eden-bounty-client.vercel.app",
+    ]
+
+
+@pytest.mark.parametrize(
+    "raw_value",
+    [
+        "*",
+        "https://*.edenbounty.org",
+        '["https://www.edenbounty.org","https://*.edenbounty.org"]',
+    ],
+)
+def test_cors_origins_env_rejects_wildcards(monkeypatch, raw_value):
+    monkeypatch.setenv("CORS_ORIGINS", raw_value)
+    with pytest.raises(ValidationError, match="wildcards"):
+        build_without_cors()

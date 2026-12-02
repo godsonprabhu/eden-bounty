@@ -93,6 +93,58 @@ def test_validate_request_origin_rejects_arbitrary_unauthorized(monkeypatch):
     assert "Request origin not permitted by security policy" in exc_info.value.detail
 
 
+@pytest.mark.parametrize(
+    "allowed_origin",
+    [
+        "https://www.edenbounty.org",
+        "https://edenbounty.org",
+        "https://eden-bounty-client.vercel.app",
+    ],
+)
+def test_validate_request_origin_accepts_production_domains(allowed_origin):
+    """validate_request_origin accepts official production domains and canonical Vercel origin."""
+    req = Request(
+        scope={
+            "type": "http",
+            "method": "POST",
+            "path": "/api/v1/public/contact",
+            "headers": [(b"origin", allowed_origin.encode("utf-8"))],
+        }
+    )
+    validate_request_origin(req)
+
+
+@pytest.mark.parametrize(
+    "header_name,header_value",
+    [
+        (b"origin", b"https://unrelated.example"),
+        (b"origin", b"https://sub.edenbounty.org"),
+        (b"origin", b"https://edenbounty.org.evil.example"),
+        (b"origin", b"http://www.edenbounty.org"),
+        (b"origin", b"null"),
+        (b"origin", b""),
+        (b"origin", b"https://www.edenbounty.org/contact"),
+        (b"origin", b"https://attacker@www.edenbounty.org"),
+        (b"referer", b"https://unrelated.example/contact"),
+        (b"referer", b"not-a-valid-url"),
+    ],
+)
+def test_validate_request_origin_rejects_unrelated_or_malformed_origins(header_name, header_value):
+    """validate_request_origin rejects unrelated domains, spoofed subdomains, and malformed headers."""
+    req = Request(
+        scope={
+            "type": "http",
+            "method": "POST",
+            "path": "/api/v1/public/contact",
+            "headers": [(header_name, header_value)],
+        }
+    )
+    with pytest.raises(HTTPException) as exc_info:
+        validate_request_origin(req)
+    assert exc_info.value.status_code == 403
+    assert "Request origin not permitted by security policy" in exc_info.value.detail
+
+
 # ==============================================================================
 # 2. Token & Verification Secrets Non-Disclosure
 # ==============================================================================

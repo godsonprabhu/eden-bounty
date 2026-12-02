@@ -1,6 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 const API_PROXY_ORIGIN = "https://eden-bounty-client.vercel.app";
+const PRODUCTION_FRONTEND_ORIGINS = [
+  "https://www.edenbounty.org",
+  "https://edenbounty.org",
+  API_PROXY_ORIGIN,
+] as const;
+const CANONICAL_PRODUCTION_ORIGINS = new Set<string>(PRODUCTION_FRONTEND_ORIGINS);
 
 function exactHttpsOrigin(value: string | undefined): string | null {
   if (!value) return null;
@@ -31,7 +37,7 @@ function vercelHostOrigin(value: string | undefined): string | null {
 }
 
 function trustedFrontendOrigins(): Set<string> {
-  const origins = new Set<string>([API_PROXY_ORIGIN]);
+  const origins = new Set<string>(PRODUCTION_FRONTEND_ORIGINS);
   const configuredSiteOrigin = exactHttpsOrigin(process.env.NEXT_PUBLIC_SITE_URL);
   if (configuredSiteOrigin) origins.add(configuredSiteOrigin);
 
@@ -64,9 +70,24 @@ function trustedFrontendOrigins(): Set<string> {
   return origins;
 }
 
+function forwardedProxyOrigin(actualOrigin: string): string {
+  if (process.env.NODE_ENV === "development") {
+    return actualOrigin;
+  }
+  if (CANONICAL_PRODUCTION_ORIGINS.has(actualOrigin)) {
+    return actualOrigin;
+  }
+  const configuredSiteOrigin = exactHttpsOrigin(process.env.NEXT_PUBLIC_SITE_URL);
+  if (configuredSiteOrigin && actualOrigin === configuredSiteOrigin) {
+    return actualOrigin;
+  }
+  return configuredSiteOrigin ?? API_PROXY_ORIGIN;
+}
+
 function requestOrigin(request: NextRequest): string | null {
   const originHeader = request.headers.get("origin");
-  if (originHeader) {
+  if (originHeader !== null) {
+    if (!originHeader) return null;
     try {
       const parsed = new URL(originHeader);
       return parsed.origin === originHeader ? parsed.origin : null;
@@ -173,9 +194,10 @@ function cspMode(): "enforce" | "report-only" | "off" {
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
 
-  // The browser talks only to this same-origin endpoint. Vercel deployment URLs and branch
-  // aliases are checked exactly here, then normalized to the one canonical origin allowed by
-  // FastAPI. The rewrite still forwards the browser's Cookie and CSRF headers unchanged.
+  // The browser talks only to this same-origin endpoint. Official production domains and
+  // Vercel deployment/branch aliases are checked exactly here, preserving canonical origins
+  // and normalizing preview origins to the canonical origin allowed by FastAPI. The rewrite
+  // still forwards the browser's Cookie and CSRF headers unchanged.
   if (pathname === "/api/v1" || pathname.startsWith("/api/v1/")) {
     const actualOrigin = publicRequestOrigin(request);
     const trustedOrigins = trustedFrontendOrigins();
@@ -191,10 +213,7 @@ export function proxy(request: NextRequest) {
 
     const requestHeaders = new Headers(request.headers);
     if (suppliedOrigin !== null) {
-      requestHeaders.set(
-        "Origin",
-        process.env.NODE_ENV === "development" ? actualOrigin : API_PROXY_ORIGIN,
-      );
+      requestHeaders.set("Origin", forwardedProxyOrigin(actualOrigin));
     }
     return NextResponse.next({ request: { headers: requestHeaders } });
   }
