@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
+  LayoutDashboard,
   TrendingUp,
   FileSpreadsheet,
   BookOpen,
@@ -30,6 +31,7 @@ import { siteConfig } from "@/config/site";
 import { INVESTOR_SECTIONS, type InvestorSectionId } from "@/data/investorData";
 
 // Views
+import { InvestorOverviewView } from "./investor-views/InvestorOverviewView";
 import { FinancialHighlightsView } from "./investor-views/FinancialHighlightsView";
 import { FinancialStatementsView } from "./investor-views/FinancialStatementsView";
 import { AnnualReportsView } from "./investor-views/AnnualReportsView";
@@ -42,6 +44,7 @@ import { IRCalendarView } from "./investor-views/IRCalendarView";
 import { InvestorAlertsView } from "./investor-views/InvestorAlertsView";
 
 const SECTION_ICONS: Record<InvestorSectionId, React.ComponentType<{ className?: string }>> = {
+  overview: LayoutDashboard,
   highlights: TrendingUp,
   statements: FileSpreadsheet,
   reports: BookOpen,
@@ -67,12 +70,12 @@ export function InvestorDashboardShell({ children }: InvestorDashboardShellProps
   const [collapsed, setCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
-  // Determine active section from URL query or default to 'highlights'
+  // Determine active section from URL query or default to 'overview'
   const sectionParam = searchParams.get("section") as InvestorSectionId | null;
   const initialSection: InvestorSectionId =
     sectionParam && INVESTOR_SECTIONS.some((s) => s.id === sectionParam)
       ? sectionParam
-      : "highlights";
+      : "overview";
 
   const [activeSection, setActiveSection] = useState<InvestorSectionId>(initialSection);
   const [prevSectionParam, setPrevSectionParam] = useState(sectionParam);
@@ -103,6 +106,8 @@ export function InvestorDashboardShell({ children }: InvestorDashboardShellProps
   // Render appropriate view based on active section
   const renderActiveView = () => {
     switch (activeSection) {
+      case "overview":
+        return <InvestorOverviewView onNavigateSection={handleSelectSection} />;
       case "highlights":
         return <FinancialHighlightsView />;
       case "statements":
@@ -124,7 +129,7 @@ export function InvestorDashboardShell({ children }: InvestorDashboardShellProps
       case "alerts":
         return <InvestorAlertsView />;
       default:
-        return <FinancialHighlightsView />;
+        return <InvestorOverviewView onNavigateSection={handleSelectSection} />;
     }
   };
 

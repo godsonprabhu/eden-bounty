@@ -1,4 +1,5 @@
 export const INVESTOR_SECTIONS = [
+  { id: "overview", label: "Overview", description: "Personalized investment summary, capital allocation, performance & expectations" },
   { id: "highlights", label: "Financial Highlights", description: "Consolidated performance, balance sheet & valuation metrics" },
   { id: "statements", label: "Financial Statements", description: "Audited quarterly and annual financial statements" },
   { id: "reports", label: "Annual Reports", description: "Corporate annual report publication archive" },

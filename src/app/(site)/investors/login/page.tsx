@@ -13,7 +13,7 @@ const inputCls =
 export default function InvestorLoginPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const targetSection = searchParams.get("section") || "highlights";
+  const targetSection = searchParams.get("section") || "overview";
   const emailId = useId();
   const passwordId = useId();
   const [email, setEmail] = useState("");

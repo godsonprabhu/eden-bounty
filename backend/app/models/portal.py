@@ -13,6 +13,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Optional
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     Boolean,
     CheckConstraint,
@@ -114,6 +115,9 @@ class PortalUser(Base):
     )
     dividends: Mapped[list["InvestorDividend"]] = relationship(
         "InvestorDividend", back_populates="portal_user", cascade="all, delete-orphan"
+    )
+    expectations: Mapped[list["InvestorExpectation"]] = relationship(
+        "InvestorExpectation", back_populates="portal_user", cascade="all, delete-orphan"
     )
 
     @property
@@ -466,6 +470,46 @@ class InvestorDividend(Base):
     updated_at: Mapped[datetime] = _updated_at()
 
     portal_user: Mapped["PortalUser"] = relationship("PortalUser", back_populates="dividends")
+
+
+EXPECTATION_REVIEW_STATUSES = ("SUBMITTED", "UNDER_REVIEW", "REVIEWED", "ACKNOWLEDGED")
+
+
+class InvestorExpectation(Base):
+    """Non-binding investor expectations, goals, and management feedback."""
+
+    __tablename__ = "investor_expectations"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    investor_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("portal_users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    expected_annual_roi: Mapped[Decimal | None] = mapped_column(Numeric(6, 2), nullable=True)
+    preferred_distribution_frequency: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    expected_investment_duration: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    preferred_divisions: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    expected_company_growth: Mapped[str | None] = mapped_column(Text, nullable=True)
+    areas_requiring_improvement: Mapped[str | None] = mapped_column(Text, nullable=True)
+    risk_tolerance: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    investment_horizon: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    future_investment_intentions: Mapped[str | None] = mapped_column(Text, nullable=True)
+    suggestions: Mapped[str | None] = mapped_column(Text, nullable=True)
+    additional_comments: Mapped[str | None] = mapped_column(Text, nullable=True)
+    management_expectations: Mapped[str | None] = mapped_column(Text, nullable=True)
+    review_status: Mapped[str] = mapped_column(String(30), default="SUBMITTED", nullable=False, index=True)
+    management_response: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reviewed_by_admin_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("admin_users.id", ondelete="SET NULL"), nullable=True
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+
+    portal_user: Mapped["PortalUser"] = relationship("PortalUser", back_populates="expectations")
+
+    __table_args__ = (
+        CheckConstraint(_in_list("review_status", EXPECTATION_REVIEW_STATUSES), name="ck_investor_expectations_status"),
+    )
 
 
 

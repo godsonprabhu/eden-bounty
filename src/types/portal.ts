@@ -146,12 +146,134 @@ export interface DivisionAllocation {
   investments: number;
 }
 
+export interface AppliedFxRate {
+  from_currency: string;
+  to_currency: string;
+  rate: string;
+}
+
+export interface CurrencyConversionInfo {
+  base_currency: string;
+  quote_currency: string;
+  rate: string;
+  rate_date: string;
+  rate_source: string;
+  is_static_reference?: boolean;
+  applied_rates?: AppliedFxRate[];
+}
+
+export interface InvestorProfileSummary {
+  id: string;
+  investor_code: string;
+  full_name: string;
+  email: string;
+  company_name: string | null;
+  contact_number: string | null;
+  country: string | null;
+  joined_at: string;
+  investor_category: string;
+  investment_status: string;
+  last_login_at: string | null;
+}
+
+export interface OriginalCurrencySummary {
+  currency: string;
+  total_investment: string;
+  profit_received: string;
+  pending_profit: string;
+}
+
+export interface InvestorFinancialSummary {
+  reporting_currency: string;
+  total_capital_invested: string;
+  active_investment_principal: string;
+  current_investment_value: string | null;
+  profit_received: string;
+  pending_profit: string;
+  total_recognized_profit: string;
+  realized_roi_percent: string | null;
+  total_roi_percent: string | null;
+  original_breakdown: OriginalCurrencySummary[];
+}
+
+export interface DivisionAllocationDetail {
+  division: DivisionRef;
+  description: string | null;
+  original_currency: string;
+  original_amount: string;
+  reporting_currency: string;
+  converted_amount: string;
+  share_percent: string;
+  investments: number;
+  last_updated_at: string | null;
+}
+
+export interface InvestorPerformancePoint {
+  date: string;
+  label: string;
+  invested_cumulative: string;
+  deployed_capital_cumulative: string;
+  profit_earned_cumulative: string;
+  profit_distributed_period: string;
+  currency: string;
+}
+
+export interface InvestorActivityItem {
+  id: string;
+  kind: string;
+  title: string;
+  description: string | null;
+  occurred_at: string;
+  status: string;
+  amount: string | null;
+  currency: string | null;
+  section: string;
+}
+
 export interface InvestorOverview {
   totals: CurrencyTotal[];
   investments_count: number;
   status_counts: Record<string, number>;
   allocation: DivisionAllocation[];
   recent_investments: Investment[];
+  reporting_currency?: string;
+  conversion_info?: CurrencyConversionInfo | null;
+  profile?: InvestorProfileSummary | null;
+  financial_summary?: InvestorFinancialSummary | null;
+  allocation_details?: DivisionAllocationDetail[];
+  performance_series?: InvestorPerformancePoint[];
+  recent_activity?: InvestorActivityItem[];
+  documents_count?: number;
+  kit_documents_count?: number;
+  dividends_count?: number;
+  announcements_count?: number;
+}
+
+export interface InvestorExpectation {
+  id: string;
+  investor_id: string;
+  expected_annual_roi: string | null;
+  preferred_distribution_frequency: string | null;
+  expected_investment_duration: string | null;
+  preferred_divisions: string[] | null;
+  expected_company_growth: string | null;
+  areas_requiring_improvement: string | null;
+  risk_tolerance: string | null;
+  investment_horizon: string | null;
+  future_investment_intentions: string | null;
+  suggestions: string | null;
+  additional_comments: string | null;
+  management_expectations: string | null;
+  review_status: "SUBMITTED" | "UNDER_REVIEW" | "REVIEWED" | "ACKNOWLEDGED";
+  management_response: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminInvestorExpectation extends InvestorExpectation {
+  investor_name?: string | null;
+  investor_email?: string | null;
 }
 
 export interface InvestorDocument {

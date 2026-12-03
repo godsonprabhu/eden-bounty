@@ -11,7 +11,7 @@ import { InvestmentsTable } from "@/components/portal/InvestmentsTable";
 import { OrdersTable } from "@/components/portal/OrderViews";
 import { Button, ConfirmDialog, DefinitionList, Dialog, Empty, errorText, Field, FormError, fmtBytes, fmtDate, fmtDateTime, humanize, PageHeader, Panel, Resource, StatusBadge, Table, td, tdStrong, useResource } from "@/components/portal/ui";
 import { StatePermissionDenied } from "@/components/ui/states";
-import { DOCUMENT_CATEGORIES, INVESTMENT_STATUSES, type Investment, type InvestorUpdate, type PasswordLink, type PortalRole, type PortalUserAdminDetail } from "@/types/portal";
+import { DOCUMENT_CATEGORIES, INVESTMENT_STATUSES, type AdminInvestorExpectation, type Investment, type InvestorUpdate, type PasswordLink, type PortalRole, type PortalUserAdminDetail } from "@/types/portal";
 import { accountStatus } from "./AccountsList";
 import { PasswordLinkDialog } from "./PasswordLinkDialog";
 import { OrderCreateDialog } from "./OrderCreateDialog";
@@ -325,12 +325,14 @@ function InvestorSections({ investor, onChanged }: { investor: PortalUserAdminDe
   const { send } = useAdminApi();
   const { toast } = useToast();
   const updates = useResource<InvestorUpdate[]>(`/admin/investor-updates?investor_id=${investor.id}`);
+  const expectations = useResource<AdminInvestorExpectation[]>(`/admin/investor-expectations?investor_id=${investor.id}`);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const blankInvestment = { id: "", division_id: "", amount: "", currency: "MYR", invested_on: today(), status: "ACTIVE", summary: "" };
   const [investment, setInvestment] = useState<null | typeof blankInvestment>(null);
   const [doc, setDoc] = useState<null | { title: string; category: string }>(null);
   const [update, setUpdate] = useState<null | { title: string; body: string; is_published: boolean }>(null);
+  const [reviewExp, setReviewExp] = useState<null | { id: string; review_status: string; management_response: string }>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -445,6 +447,106 @@ function InvestorSections({ investor, onChanged }: { investor: PortalUserAdminDe
           )}
         </Resource>
       </Panel>
+
+      <Panel title="Investor expectations" description="Non-binding financial goals, division preferences, and management feedback submitted by this investor.">
+        <Resource state={expectations} isEmpty={(d) => d.length === 0} empty={<Empty title="No expectations submitted yet" />}>
+          {(rows) => (
+            <ul className="divide-y divide-line">
+              {rows.map((exp) => (
+                <li key={exp.id} className="space-y-2 py-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-semibold text-ink">Submitted {fmtDate(exp.created_at)}</span>
+                      <StatusBadge status={exp.review_status} />
+                      {exp.expected_annual_roi && (
+                        <span className="font-mono text-xs text-ink-muted">Target ROI: {exp.expected_annual_roi}%</span>
+                      )}
+                      {exp.preferred_distribution_frequency && (
+                        <span className="font-mono text-xs text-ink-muted">{humanize(exp.preferred_distribution_frequency)}</span>
+                      )}
+                    </div>
+                    <Button
+                      variant="ghost"
+                      className="min-h-8 px-3"
+                      onClick={() => {
+                        setError(null);
+                        setReviewExp({
+                          id: exp.id,
+                          review_status: exp.review_status,
+                          management_response: exp.management_response || "",
+                        });
+                      }}
+                    >
+                      Review &amp; Respond
+                    </Button>
+                  </div>
+                  {(exp.expected_company_growth || exp.management_expectations || exp.suggestions || exp.additional_comments) && (
+                    <p className="text-xs text-ink-muted">
+                      {[exp.expected_company_growth, exp.management_expectations, exp.suggestions, exp.additional_comments]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  )}
+                  {exp.management_response && (
+                    <p className="rounded border border-line bg-panel-2 p-2.5 text-xs text-ink">
+                      <strong>Management response:</strong> {exp.management_response}
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Resource>
+      </Panel>
+
+      <Dialog open={!!reviewExp} title="Review investor expectation" onClose={() => setReviewExp(null)} busy={busy}>
+        {reviewExp && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void run(
+                () =>
+                  send(`/admin/investor-expectations/${reviewExp.id}`, "PATCH", {
+                    review_status: reviewExp.review_status,
+                    management_response: reviewExp.management_response.trim() || null,
+                  }),
+                "Expectation review saved.",
+                () => {
+                  setReviewExp(null);
+                  expectations.reload();
+                }
+              );
+            }}
+            className="space-y-4"
+          >
+            <Field
+              label="Review status"
+              as="select"
+              value={reviewExp.review_status}
+              onChange={(e) => setReviewExp({ ...reviewExp, review_status: e.target.value })}
+              options={[
+                { value: "SUBMITTED", label: "Submitted" },
+                { value: "UNDER_REVIEW", label: "Under Review" },
+                { value: "REVIEWED", label: "Reviewed" },
+                { value: "ACKNOWLEDGED", label: "Acknowledged" },
+              ]}
+            />
+            <Field
+              label="Management response"
+              as="textarea"
+              maxLength={3000}
+              value={reviewExp.management_response}
+              onChange={(e) => setReviewExp({ ...reviewExp, management_response: e.target.value })}
+              placeholder="Write a non-binding response for the investor..."
+            />
+            <FormError message={error} />
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onClick={() => setReviewExp(null)} disabled={busy}>Cancel</Button>
+              <Button type="submit" busy={busy}>Save review</Button>
+            </div>
+          </form>
+        )}
+      </Dialog>
 
       <Dialog open={!!investment} title={investment?.id ? "Edit investment record" : "Add investment record"} onClose={() => setInvestment(null)} busy={busy}>
         {investment && (

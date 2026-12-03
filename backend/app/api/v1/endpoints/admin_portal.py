@@ -43,6 +43,7 @@ from app.models.portal import (
     InvestorComment,
     InvestorDividend,
     InvestorDocument,
+    InvestorExpectation,
     InvestorKitDocument,
     InvestorUpdate,
     Order,
@@ -56,6 +57,7 @@ from app.schemas.portal import (
     ActiveLinkOut,
     AdminEnquiryRef,
     AdminInvestmentOut,
+    AdminInvestorExpectationOut,
     AdminOrderDetail,
     AdminOrderSummary,
     CurrencyTotal,
@@ -67,6 +69,7 @@ from app.schemas.portal import (
     InvestmentOut,
     InvestmentUpdateIn,
     InvestorDocumentOut,
+    InvestorExpectationAdminReviewIn,
     Message,
     InvestorUpdateIn,
     InvestorUpdateOut,
@@ -1162,3 +1165,71 @@ async def patch_investor_update(update_id: UUID, payload: InvestorUpdatePatchIn,
     await db.commit()
     await db.refresh(update)
     return Envelope(data=InvestorUpdateOut.model_validate(update))
+
+
+# ============================================================================== investor expectations (SUPER_ADMIN)
+@router.get("/investor-expectations", response_model=Envelope[list[AdminInvestorExpectationOut]], dependencies=SUPER_READ)
+async def list_investor_expectations_admin(
+    db: Db, investor_id: UUID | None = None
+) -> Envelope[list[AdminInvestorExpectationOut]]:
+    stmt = (
+        select(InvestorExpectation, PortalUser.full_name, PortalUser.email)
+        .join(PortalUser, PortalUser.id == InvestorExpectation.investor_id)
+        .order_by(InvestorExpectation.created_at.desc())
+    )
+    if investor_id:
+        stmt = stmt.where(InvestorExpectation.investor_id == investor_id)
+    rows = (await db.execute(stmt)).all()
+    out: list[AdminInvestorExpectationOut] = []
+    for exp, full_name, email in rows:
+        item = AdminInvestorExpectationOut.model_validate(exp)
+        item.investor_name = full_name
+        item.investor_email = email
+        out.append(item)
+    return Envelope(data=out)
+
+
+@router.patch(
+    "/investor-expectations/{expectation_id}",
+    response_model=Envelope[AdminInvestorExpectationOut],
+    dependencies=SUPER_WRITE,
+)
+async def review_investor_expectation_admin(
+    expectation_id: UUID,
+    payload: InvestorExpectationAdminReviewIn,
+    request: Request,
+    db: Db,
+    admin: Admin,
+) -> Envelope[AdminInvestorExpectationOut]:
+    # Row-level lock (SELECT ... FOR UPDATE) serializes concurrent admin reviews and investor edits.
+    stmt = select(InvestorExpectation).where(InvestorExpectation.id == expectation_id).with_for_update()
+    record = (await db.execute(stmt)).scalar_one_or_none()
+    if not record:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Expectation record not found")
+
+    old = {"review_status": record.review_status, "management_response": record.management_response}
+    record.review_status = payload.review_status
+    if payload.management_response is not None:
+        record.management_response = payload.management_response
+    record.reviewed_by_admin_id = admin.id
+    record.reviewed_at = datetime.now(UTC)
+    record.updated_at = datetime.now(UTC)
+
+    await record_audit_log(
+        db,
+        admin,
+        "INVESTOR_EXPECTATION_REVIEWED",
+        "investor_expectations",
+        record.id,
+        old,
+        {"review_status": record.review_status},
+        request,
+    )
+    await db.commit()
+    await db.refresh(record)
+    investor = (await db.execute(select(PortalUser).where(PortalUser.id == record.investor_id))).scalar_one_or_none()
+    out = AdminInvestorExpectationOut.model_validate(record)
+    if investor:
+        out.investor_name = investor.full_name
+        out.investor_email = investor.email
+    return Envelope(data=out)

@@ -4,8 +4,8 @@ import { ids, loginInvestor } from "../test-helpers";
 test("investor sees their overview, history and approved updates", async ({ page }) => {
   test.setTimeout(75_000);
   await loginInvestor(page);
-  await expect(page.getByRole("heading", { name: "Financial Highlights" })).toBeVisible();
-  await expect(page.getByText("Synthetic Investor A")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Investor Overview" })).toBeVisible();
+  await expect(page.getByText("Synthetic Investor A").first()).toBeVisible();
 
   await page.goto("/investors/portal/investments");
   await expect(page.getByText("EB-INV-PW-0001")).toBeVisible();

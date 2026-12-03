@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from app.core.security import validate_password_policy
 from app.models.portal import (
     DOCUMENT_CATEGORIES,
+    EXPECTATION_REVIEW_STATUSES,
     INVESTMENT_STATUSES,
     ORDER_STATUSES,
     PORTAL_ROLES,
@@ -227,12 +228,107 @@ class DivisionAllocation(BaseModel):
     investments: int
 
 
+class AppliedFxRate(BaseModel):
+    from_currency: str
+    to_currency: str
+    rate: Decimal
+
+
+class CurrencyConversionInfo(BaseModel):
+    base_currency: str
+    quote_currency: str
+    rate: Decimal
+    rate_date: date
+    rate_source: str
+    is_static_reference: bool = True
+    applied_rates: list[AppliedFxRate] = []
+
+
+class InvestorProfileSummary(BaseModel):
+    id: UUID
+    investor_code: str
+    full_name: str
+    email: EmailStr
+    company_name: str | None = None
+    contact_number: str | None = None
+    country: str | None = None
+    joined_at: datetime
+    investor_category: str
+    investment_status: str
+    last_login_at: datetime | None = None
+
+
+class OriginalCurrencySummary(BaseModel):
+    currency: str
+    total_investment: Decimal
+    profit_received: Decimal
+    pending_profit: Decimal
+
+
+class InvestorFinancialSummary(BaseModel):
+    reporting_currency: str
+    total_capital_invested: Decimal
+    active_investment_principal: Decimal
+    current_investment_value: Decimal | None = None
+    profit_received: Decimal
+    pending_profit: Decimal
+    total_recognized_profit: Decimal
+    realized_roi_percent: Decimal | None = None
+    total_roi_percent: Decimal | None = None
+    original_breakdown: list[OriginalCurrencySummary] = []
+
+
+class DivisionAllocationDetail(BaseModel):
+    division: DivisionRef
+    description: str | None = None
+    original_currency: str
+    original_amount: Decimal
+    reporting_currency: str
+    converted_amount: Decimal
+    share_percent: Decimal
+    investments: int
+    last_updated_at: date | None = None
+
+
+class InvestorPerformancePoint(BaseModel):
+    date: date
+    label: str
+    invested_cumulative: Decimal
+    deployed_capital_cumulative: Decimal
+    profit_earned_cumulative: Decimal
+    profit_distributed_period: Decimal
+    currency: str
+
+
+class InvestorActivityItem(BaseModel):
+    id: str
+    kind: str  # INVESTMENT | PROFIT_DISTRIBUTED | DOCUMENT | KIT_DOCUMENT | ANNOUNCEMENT
+    title: str
+    description: str | None = None
+    occurred_at: datetime
+    status: str
+    amount: Decimal | None = None
+    currency: str | None = None
+    section: str
+
+
 class InvestorOverview(BaseModel):
     totals: list[CurrencyTotal]
     investments_count: int
     status_counts: dict[str, int]
     allocation: list[DivisionAllocation]
     recent_investments: list[InvestmentOut]
+    reporting_currency: str = "MYR"
+    conversion_info: CurrencyConversionInfo | None = None
+    profile: InvestorProfileSummary | None = None
+    financial_summary: InvestorFinancialSummary | None = None
+    allocation_details: list[DivisionAllocationDetail] = []
+    performance_series: list[InvestorPerformancePoint] = []
+    recent_activity: list[InvestorActivityItem] = []
+    documents_count: int = 0
+    kit_documents_count: int = 0
+    dividends_count: int = 0
+    announcements_count: int = 0
 
 
 class InvestorDocumentOut(_Out):
@@ -706,5 +802,99 @@ class InvestorDividendOut(_Out):
     display_order: int
     created_at: datetime
     updated_at: datetime
+
+
+# ---------------------------------------------------------------- investor expectations
+DISTRIBUTION_FREQUENCIES = ("MONTHLY", "QUARTERLY", "SEMI_ANNUAL", "ANNUAL", "REINVEST")
+RISK_TOLERANCES = ("CONSERVATIVE", "MODERATE", "GROWTH")
+INVESTMENT_HORIZONS = ("SHORT_TERM", "MEDIUM_TERM", "LONG_TERM")
+
+
+class InvestorExpectationCreateIn(_In):
+    expected_annual_roi: Decimal | None = Field(default=None, ge=0, le=200, max_digits=6, decimal_places=2)
+    preferred_distribution_frequency: str | None = Field(default=None, max_length=40)
+    expected_investment_duration: str | None = Field(default=None, max_length=60)
+    preferred_divisions: list[str] | None = Field(default=None, max_length=12)
+    expected_company_growth: str | None = Field(default=None, max_length=2000)
+    areas_requiring_improvement: str | None = Field(default=None, max_length=2000)
+    risk_tolerance: str | None = Field(default=None, max_length=30)
+    investment_horizon: str | None = Field(default=None, max_length=30)
+    future_investment_intentions: str | None = Field(default=None, max_length=2000)
+    suggestions: str | None = Field(default=None, max_length=2000)
+    additional_comments: str | None = Field(default=None, max_length=2000)
+    management_expectations: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("preferred_distribution_frequency")
+    @classmethod
+    def _val_freq(cls, v: str | None) -> str | None:
+        return _one_of(v, DISTRIBUTION_FREQUENCIES, "distribution frequency") if v else None
+
+    @field_validator("risk_tolerance")
+    @classmethod
+    def _val_risk(cls, v: str | None) -> str | None:
+        return _one_of(v, RISK_TOLERANCES, "risk tolerance") if v else None
+
+    @field_validator("investment_horizon")
+    @classmethod
+    def _val_horizon(cls, v: str | None) -> str | None:
+        return _one_of(v, INVESTMENT_HORIZONS, "investment horizon") if v else None
+
+    @field_validator("preferred_divisions")
+    @classmethod
+    def _val_divisions(cls, v: list[str] | None) -> list[str] | None:
+        if v is None:
+            return None
+        cleaned: list[str] = []
+        for item in v:
+            if not item or not item.strip():
+                continue
+            sanitized = sanitize_text(item.strip())
+            if not sanitized:
+                continue
+            if len(sanitized) > 100:
+                raise ValueError("Each preferred division name must be 100 characters or fewer.")
+            cleaned.append(sanitized)
+        return cleaned[:12]
+
+
+class InvestorExpectationUpdateIn(InvestorExpectationCreateIn):
+    pass
+
+
+class InvestorExpectationAdminReviewIn(_In):
+    review_status: str
+    management_response: str | None = Field(default=None, max_length=3000)
+
+    @field_validator("review_status")
+    @classmethod
+    def _val_status(cls, v: str) -> str:
+        return _one_of(v, EXPECTATION_REVIEW_STATUSES, "review status")
+
+
+class InvestorExpectationOut(_Out):
+    id: UUID
+    investor_id: UUID
+    expected_annual_roi: Decimal | None = None
+    preferred_distribution_frequency: str | None = None
+    expected_investment_duration: str | None = None
+    preferred_divisions: list[str] | None = None
+    expected_company_growth: str | None = None
+    areas_requiring_improvement: str | None = None
+    risk_tolerance: str | None = None
+    investment_horizon: str | None = None
+    future_investment_intentions: str | None = None
+    suggestions: str | None = None
+    additional_comments: str | None = None
+    management_expectations: str | None = None
+    review_status: str
+    management_response: str | None = None
+    reviewed_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class AdminInvestorExpectationOut(InvestorExpectationOut):
+    investor_name: str | None = None
+    investor_email: str | None = None
 
 

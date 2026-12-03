@@ -13,7 +13,7 @@ interface InvestorLoginModalProps {
   targetSection?: InvestorSectionId | string;
 }
 
-export function InvestorLoginModal({ isOpen, onClose, targetSection = "highlights" }: InvestorLoginModalProps) {
+export function InvestorLoginModal({ isOpen, onClose, targetSection = "overview" }: InvestorLoginModalProps) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");

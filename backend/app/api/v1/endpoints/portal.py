@@ -39,6 +39,7 @@ from app.models.portal import (
     InvestorComment,
     InvestorDividend,
     InvestorDocument,
+    InvestorExpectation,
     InvestorKitDocument,
     InvestorUpdate,
     Order,
@@ -63,6 +64,9 @@ from app.schemas.portal import (
     InvestorCommentOut,
     InvestorDividendOut,
     InvestorDocumentOut,
+    InvestorExpectationCreateIn,
+    InvestorExpectationOut,
+    InvestorExpectationUpdateIn,
     InvestorKitDocumentOut,
     InvestorOverview,
     InvestorUpdateOut,
@@ -76,6 +80,7 @@ from app.schemas.portal import (
     ProfileUpdateIn,
 )
 from app.services.audit import record_security_event
+from app.services.investor_overview import build_investor_overview
 from app.services.password_links import revoke_outstanding_tokens
 from app.services.portal_auth import (
     PORTAL_HOME,
@@ -444,8 +449,7 @@ async def investor_overview(
     auth: Annotated[PortalAuth, Depends(investor_auth)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> Envelope[InvestorOverview]:
-    """Totals are sums of recorded amounts only. Cancelled records are excluded from totals.
-    No returns, valuations or projections are calculated."""
+    """Totals are sums of recorded amounts only. Cancelled records are excluded from totals."""
     rows = (await db.execute(_own_investments(auth[1]).order_by(Investment.invested_on.desc()))).scalars().all()
     counted = [r for r in rows if r.status != "CANCELLED"]
 
@@ -479,6 +483,19 @@ async def investor_overview(
             recent_investments=[InvestmentOut.model_validate(r) for r in rows[:5]],
         )
     )
+
+
+@investor_router.get("/dashboard", response_model=Envelope[InvestorOverview], summary="Personalized Investor Overview Dashboard")
+async def investor_dashboard(
+    auth: Annotated[PortalAuth, Depends(investor_auth)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    currency: str = "MYR",
+    range: str = "ALL",
+) -> Envelope[InvestorOverview]:
+    """Returns the authenticated investor's financial summary, MYR/INR conversion, capital allocation,
+    performance time-series, and recent activity from verified database records only."""
+    overview = await build_investor_overview(db, auth[1], currency=currency, range_key=range)
+    return Envelope(data=overview)
 
 
 @investor_router.get("/documents", response_model=Envelope[list[InvestorDocumentOut]], summary="Published documents for this investor")
@@ -879,6 +896,135 @@ async def save_investor_alert_preferences(
     await db.commit()
     await db.refresh(pref)
     return Envelope(data=InvestorAlertPreferencesOut.model_validate(pref))
+
+
+@investor_router.get(
+    "/expectations",
+    response_model=Envelope[list[InvestorExpectationOut]],
+    summary="List the authenticated investor's submitted expectations",
+)
+async def list_investor_expectations(
+    auth: Annotated[PortalAuth, Depends(investor_auth)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> Envelope[list[InvestorExpectationOut]]:
+    stmt = (
+        select(InvestorExpectation)
+        .where(InvestorExpectation.investor_id == auth[1].id)
+        .order_by(InvestorExpectation.created_at.desc())
+    )
+    rows = (await db.execute(stmt)).scalars().all()
+    return Envelope(data=[InvestorExpectationOut.model_validate(r) for r in rows])
+
+
+@investor_router.post(
+    "/expectations",
+    response_model=Envelope[InvestorExpectationOut],
+    status_code=status.HTTP_201_CREATED,
+    summary="Submit non-binding investor expectations",
+)
+async def create_investor_expectation(
+    payload: InvestorExpectationCreateIn,
+    request: Request,
+    auth: Annotated[PortalAuth, Depends(investor_csrf)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> Envelope[InvestorExpectationOut]:
+    validate_request_origin(request)
+    investor = auth[1]
+    data = payload.model_dump()
+    if not any(v is not None and v != "" and v != [] for v in data.values()):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Please provide at least one expectation or feedback field.",
+        )
+
+    record = InvestorExpectation(
+        investor_id=investor.id,
+        review_status="SUBMITTED",
+        **data,
+    )
+    db.add(record)
+    await db.flush()
+    record_security_event(
+        db,
+        "INVESTOR_EXPECTATION_SUBMITTED",
+        "investor_expectations",
+        record.id,
+        actor_email=investor.email,
+        request=request,
+    )
+    await db.commit()
+    await db.refresh(record)
+    return Envelope(data=InvestorExpectationOut.model_validate(record))
+
+
+@investor_router.patch(
+    "/expectations/{expectation_id}",
+    response_model=Envelope[InvestorExpectationOut],
+    summary="Update an investor's own expectation submission",
+)
+async def update_investor_expectation(
+    expectation_id: UUID,
+    payload: InvestorExpectationUpdateIn,
+    request: Request,
+    auth: Annotated[PortalAuth, Depends(investor_csrf)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> Envelope[InvestorExpectationOut]:
+    """Updates an expectation owned by the authenticated investor.
+
+    Concurrency & Post-Review State Transition:
+    - Acquires a row-level lock (SELECT ... FOR UPDATE) so investor edits and concurrent
+      admin reviews serialize cleanly without leaving inconsistent review metadata.
+    - Empty PATCH payloads are rejected (422), and no-op updates (where no field value
+      changes) return the existing record without altering review_status.
+    - When a substantive edit is made, review_status resets to 'SUBMITTED' and any prior
+      management_response, reviewed_at, and reviewed_by_admin_id are cleared so stale
+      management feedback is never displayed against modified investor expectations.
+    """
+    validate_request_origin(request)
+    investor = auth[1]
+    changes = payload.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Please provide at least one field to update.",
+        )
+
+    stmt = (
+        select(InvestorExpectation)
+        .where(
+            InvestorExpectation.id == expectation_id,
+            InvestorExpectation.investor_id == investor.id,
+        )
+        .with_for_update()
+    )
+    record = (await db.execute(stmt)).scalar_one_or_none()
+    if not record:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Expectation record not found")
+
+    has_substantive_change = any(getattr(record, field) != value for field, value in changes.items())
+    if not has_substantive_change:
+        return Envelope(data=InvestorExpectationOut.model_validate(record))
+
+    for field, value in changes.items():
+        setattr(record, field, value)
+
+    # Substantive edits invalidate prior management review and clear stale review fields.
+    record.review_status = "SUBMITTED"
+    record.management_response = None
+    record.reviewed_at = None
+    record.reviewed_by_admin_id = None
+    record.updated_at = datetime.now(UTC)
+    record_security_event(
+        db,
+        "INVESTOR_EXPECTATION_UPDATED",
+        "investor_expectations",
+        record.id,
+        actor_email=investor.email,
+        request=request,
+    )
+    await db.commit()
+    await db.refresh(record)
+    return Envelope(data=InvestorExpectationOut.model_validate(record))
 
 
 __all__ = ["customer_router", "document_response", "investor_router"]

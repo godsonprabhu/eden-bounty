@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import {
+  LayoutDashboard,
   TrendingUp,
   FileSpreadsheet,
   BookOpen,
@@ -21,6 +22,7 @@ import { InvestorLoginModal } from "@/components/portal/InvestorLoginModal";
 import { Shell } from "@/components/site/primitives";
 
 const ICONS: Record<InvestorSectionId, React.ComponentType<{ className?: string }>> = {
+  overview: LayoutDashboard,
   highlights: TrendingUp,
   statements: FileSpreadsheet,
   reports: BookOpen,
@@ -35,7 +37,7 @@ const ICONS: Record<InvestorSectionId, React.ComponentType<{ className?: string 
 
 export function InvestorPortalShowcase() {
   const [modalOpen, setModalOpen] = useState(false);
-  const [selectedSection, setSelectedSection] = useState<InvestorSectionId>("highlights");
+  const [selectedSection, setSelectedSection] = useState<InvestorSectionId>("overview");
 
   const handleOpenSection = (sectionId: InvestorSectionId) => {
     setSelectedSection(sectionId);
@@ -50,7 +52,7 @@ export function InvestorPortalShowcase() {
             <div>
               <p className="eb-eyebrow">Investor Relations Portal</p>
               <h2 className="eb-display mt-3 text-[clamp(2rem,3.8vw,3.2rem)] text-ink">
-                Ten Comprehensive <em className="text-brand">Reporting</em> Modules.
+                Eleven Comprehensive <em className="text-brand">Reporting</em> Modules.
               </h2>
               <p className="mt-4 max-w-2xl text-sm leading-relaxed text-ink-muted">
                 Statutory disclosures, financial matrices, historical dividend schedules, and executive presentations are accessible through our secured investor portal.
