@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState, useId, FormEvent, Suspense } from "react";
-import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
   Lock,
@@ -29,12 +28,7 @@ import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 const EMAIL_REGEX = /^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$/;
 
 function RegisterForm() {
-  const searchParams = useSearchParams();
-
-  const initialRoleParam = searchParams?.get("role")?.toUpperCase();
-  const [role, setRole] = useState<"CUSTOMER" | "INVESTOR">(
-    initialRoleParam === "INVESTOR" ? "INVESTOR" : "CUSTOMER"
-  );
+  const role = "CUSTOMER" as const;
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -187,7 +181,7 @@ function RegisterForm() {
 
           <div className="pt-4 border-t border-line flex flex-wrap items-center justify-between gap-3 text-xs">
             <Link
-              href={role === "INVESTOR" ? "/investors/login" : "/login"}
+              href="/login"
               className="font-mono uppercase tracking-wider text-brand font-semibold hover:underline inline-flex items-center gap-1.5"
             >
               <span>Proceed to Portal Sign In</span>
@@ -208,48 +202,14 @@ function RegisterForm() {
         </div>
       ) : (
         <form onSubmit={handleSubmit} noValidate className="space-y-5">
-          {/* Role Selector Tabs */}
-          <div>
-            <label className="block font-mono text-[0.66rem] uppercase tracking-[0.2em] text-ink-muted mb-2">
-              Select Account Type
-            </label>
-            <div className="grid grid-cols-2 gap-2 p-1 bg-panel-2 rounded-[2px] border border-line">
-              <button
-                type="button"
-                onClick={() => setRole("CUSTOMER")}
-                className={`py-2 px-3 text-xs font-heading font-semibold rounded-[2px] transition-all cursor-pointer ${
-                  role === "CUSTOMER"
-                    ? "bg-brand text-brand-ink shadow-sm"
-                    : "text-ink-muted hover:text-ink hover:bg-panel"
-                }`}
-              >
-                Customer Portal
-              </button>
-              <button
-                type="button"
-                onClick={() => setRole("INVESTOR")}
-                className={`py-2 px-3 text-xs font-heading font-semibold rounded-[2px] transition-all cursor-pointer ${
-                  role === "INVESTOR"
-                    ? "bg-brand text-brand-ink shadow-sm"
-                    : "text-ink-muted hover:text-ink hover:bg-panel"
-                }`}
-              >
-                Investor Portal
-              </button>
-            </div>
-            <p className="mt-1.5 text-[11px] text-ink-subtle">
-              {role === "CUSTOMER"
-                ? "For commercial trade enquiries, RFQ submissions, and purchase orders."
-                : "For verified stakeholders and corporate investment documents."}
-            </p>
-          </div>
+          {/* Customer Portal Registration Notice */}
+          <p className="text-[11px] text-ink-subtle">
+            Register a customer account for commercial trade enquiries, RFQ submissions, and purchase orders.
+          </p>
 
-          {/* Enterprise SSO / Continue with Google */}
+          {/* Enterprise SSO / Continue with Google (Customer only) */}
           <div className="space-y-2">
-            <GoogleSignInButton
-              role={role}
-              label={`Continue with Google (${role === "INVESTOR" ? "Investor" : "Customer"})`}
-            />
+            <GoogleSignInButton role="CUSTOMER" label="Continue with Google" />
           </div>
 
           <div className="relative flex items-center justify-center my-4">
@@ -481,7 +441,7 @@ function RegisterForm() {
               </>
             ) : (
               <>
-                <span>Create {role === "INVESTOR" ? "Investor" : "Customer"} Account</span>
+                <span>Create Customer Account</span>
                 <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" />
               </>
             )}
@@ -492,7 +452,7 @@ function RegisterForm() {
               ← Return to site
             </Link>
             <Link
-              href={role === "INVESTOR" ? "/investors/login" : "/login"}
+              href="/login"
               className="text-brand font-semibold underline underline-offset-4 hover:text-brand-hover"
             >
               Already registered? Sign in here →

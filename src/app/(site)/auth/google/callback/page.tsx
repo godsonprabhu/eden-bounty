@@ -58,9 +58,13 @@ function GoogleCallbackContent() {
 
         if (!isMounted) return;
 
-        const target =
-          res.redirect_to ||
-          (res.account_type === "INVESTOR" ? "/investors/portal" : "/account");
+        if (res.account_type !== "CUSTOMER") {
+          setStatus("error");
+          setErrorMessage("Google sign-in is only available for customer accounts.");
+          return;
+        }
+
+        const target = res.redirect_to === "/account" ? "/account" : "/account";
 
         setStatus("success");
         setRedirectPath(target);

@@ -79,9 +79,9 @@ class LogoutResponseEnvelope(BaseModel):
 
 
 class RegisterRequest(BaseModel):
-    """Public customer or investor registration payload."""
+    """Public customer registration payload."""
 
-    role: Literal["CUSTOMER", "INVESTOR"] = Field(..., description="Target portal account role (CUSTOMER or INVESTOR only)")
+    role: Literal["CUSTOMER"] = Field(default="CUSTOMER", description="Target portal account role (CUSTOMER only)")
     email: EmailStr = Field(..., description="Business or investor email address")
     password: str = Field(..., min_length=12, max_length=128, description="Account password (min 12 characters)")
     full_name: str = Field(..., min_length=1, max_length=150, description="Full name of representative")
@@ -140,4 +140,4 @@ class GoogleCallbackRequest(BaseModel):
 
     code: str = Field(..., min_length=1, description="OAuth authorization code")
     state: str = Field(..., min_length=1, description="Signed OAuth state token")
-    role: Literal["CUSTOMER", "INVESTOR"] | None = Field(default=None, description="Target portal role")
+    role: Literal["CUSTOMER"] | None = Field(default=None, description="Target portal role (CUSTOMER only)")

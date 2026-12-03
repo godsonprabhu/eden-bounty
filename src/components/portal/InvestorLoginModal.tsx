@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { AlertCircle, Eye, EyeOff, Lock, X, ArrowRight, ShieldCheck, CheckCircle2 } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { BrandMark } from "@/components/site/primitives";
-import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { INVESTOR_SECTIONS, type InvestorSectionId } from "@/data/investorData";
 
 interface InvestorLoginModalProps {
@@ -210,15 +209,6 @@ export function InvestorLoginModal({ isOpen, onClose, targetSection = "highlight
             )}
           </button>
         </form>
-
-        <div className="relative my-5 flex items-center justify-center">
-          <div className="w-full border-t border-line" />
-          <span className="absolute bg-paper px-3 font-mono text-[0.62rem] uppercase tracking-[0.18em] text-ink-subtle">
-            Or continue with
-          </span>
-        </div>
-
-        <GoogleSignInButton role="INVESTOR" label="Continue with Google (Investor)" />
 
         {/* Footer info */}
         <div className="mt-6 border-t border-line pt-4 text-center">

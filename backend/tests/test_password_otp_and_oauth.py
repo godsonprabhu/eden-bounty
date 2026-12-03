@@ -320,51 +320,35 @@ async def test_google_oauth_id_token_verification_and_role_isolation(db_session,
     assert res_cust.json()["data"]["account_type"] == PORTAL_ROLE_CUSTOMER
     assert res_cust.json()["data"]["redirect_to"] == "/account"
 
-    # 2. Prevent customer from logging into investor portal via OAuth (and vice versa)
-    state_inv, pkce_inv = await _begin_oauth(PORTAL_ROLE_INVESTOR)
-    cross_portal = await async_client.post(
-        "/api/v1/auth/google/callback",
-        json={"code": "valid-code", "state": state_inv},
-        cookies=pkce_inv,
-        headers=ORIGIN,
-    )
-    assert cross_portal.status_code == 403
+    # 2. Reject INVESTOR and ADMIN role requests on /auth/google/url
+    for disallowed_role in (PORTAL_ROLE_INVESTOR, "ADMIN", "SUPER_ADMIN"):
+        disallowed_url_res = await async_client.get(f"/api/v1/auth/google/url?role={disallowed_role}")
+        assert disallowed_url_res.status_code == 400
 
-    # 3. Valid approved investor with verified email -> /investors/portal (binds google_id)
+    # 3. Prevent existing investor account from authenticating via customer Google OAuth (403)
     inv_email = f"g-inv-{uuid.uuid4().hex[:6]}@example.com"
     inv_user = await _create_portal_user(db_session, email=inv_email, role=PORTAL_ROLE_INVESTOR)
     token_holder["id_token"] = _make_id_token(email=inv_email, sub="sub-inv-1")
-    state_inv2, pkce_inv2 = await _begin_oauth(PORTAL_ROLE_INVESTOR)
-    res_inv = await async_client.post(
+    state_inv_block, pkce_inv_block = await _begin_oauth(PORTAL_ROLE_CUSTOMER)
+    res_inv_block = await async_client.post(
         "/api/v1/auth/google/callback",
-        json={"code": "valid-code", "state": state_inv2},
-        cookies=pkce_inv2,
+        json={"code": "valid-code", "state": state_inv_block},
+        cookies=pkce_inv_block,
         headers=ORIGIN,
     )
-    assert res_inv.status_code == 200
-    assert res_inv.json()["data"]["account_type"] == PORTAL_ROLE_INVESTOR
-    assert res_inv.json()["data"]["redirect_to"] == "/investors/portal"
+    assert res_inv_block.status_code == 403
+    await db_session.refresh(inv_user)
+    assert inv_user.google_id is None
 
-    # 3b. Existing approved investor with already-linked google_id -> 200
-    state_inv_linked, pkce_inv_linked = await _begin_oauth(PORTAL_ROLE_INVESTOR)
-    res_inv_linked = await async_client.post(
+    # 4. Manipulating role parameter in callback payload cannot bypass customer-only restriction
+    state_tamper, pkce_tamper = await _begin_oauth(PORTAL_ROLE_CUSTOMER)
+    tamper_res = await async_client.post(
         "/api/v1/auth/google/callback",
-        json={"code": "valid-code", "state": state_inv_linked},
-        cookies=pkce_inv_linked,
+        json={"code": "valid-code", "state": state_tamper, "role": PORTAL_ROLE_INVESTOR},
+        cookies=pkce_tamper,
         headers=ORIGIN,
     )
-    assert res_inv_linked.status_code == 200
-
-    # 4. Reject mismatched Google sub for linked account (409)
-    token_holder["id_token"] = _make_id_token(email=inv_email, sub="sub-inv-DIFFERENT")
-    state_inv3, pkce_inv3 = await _begin_oauth(PORTAL_ROLE_INVESTOR)
-    conflict = await async_client.post(
-        "/api/v1/auth/google/callback",
-        json={"code": "valid-code", "state": state_inv3},
-        cookies=pkce_inv3,
-        headers=ORIGIN,
-    )
-    assert conflict.status_code == 409
+    assert tamper_res.status_code in (400, 403, 422)
 
     # 5. Reject admin email through Google OAuth (403)
     admin_email = f"g-admin-{uuid.uuid4().hex[:6]}@example.com"
@@ -458,46 +442,52 @@ async def test_investor_google_oauth_security_hardening_pkce_and_approval_gates(
         lambda *args, **kwargs: real_async_client(transport=MockTransport()),
     )
 
-    async def _begin(role: str = PORTAL_ROLE_INVESTOR):
+    async def _begin(role: str = PORTAL_ROLE_CUSTOMER):
         r = await async_client.get(f"/api/v1/auth/google/url?role={role}")
         assert r.status_code == 200
         d = r.json()
         assert "https%3A%2F%2Fwww.edenbounty.org%2Fauth%2Fgoogle%2Fcallback" in d["url"]
         return d["state"], {"eb_google_pkce": r.cookies.get("eb_google_pkce")}
 
-    # 1. Unknown investor account must NOT be auto-provisioned -> 403
-    unknown_email = f"unknown-inv-{uuid.uuid4().hex[:6]}@example.com"
-    token_holder["id_token"] = _make_id_token(email=unknown_email, sub="sub-unknown-1")
-    st, ck = await _begin()
-    res_unknown = await async_client.post("/api/v1/auth/google/callback", json={"code": "c1", "state": st}, cookies=ck, headers=ORIGIN)
-    assert res_unknown.status_code == 403
-    assert "code_verifier" in captured_token_forms[-1]
-    assert (await db_session.execute(select(PortalUser).where(PortalUser.email == unknown_email))).scalar_one_or_none() is None
+    # 1. Public investor registration is rejected (422 / 403)
+    reg_inv_res = await async_client.post(
+        "/api/v1/auth/register",
+        json={
+            "role": PORTAL_ROLE_INVESTOR,
+            "email": f"pub-inv-{uuid.uuid4().hex[:6]}@example.com",
+            "password": "StrongPassword#2026!",
+            "full_name": "Public Investor Attempt",
+        },
+        headers=ORIGIN,
+    )
+    assert reg_inv_res.status_code in (403, 422)
 
-    # 2. Inactive investor rejected -> 403
-    inactive_email = f"inactive-inv-{uuid.uuid4().hex[:6]}@example.com"
-    u_inactive = await _create_portal_user(db_session, email=inactive_email, role=PORTAL_ROLE_INVESTOR)
+    # 2. Investor Google OAuth URL initiation is rejected (400)
+    inv_url_res = await async_client.get(f"/api/v1/auth/google/url?role={PORTAL_ROLE_INVESTOR}")
+    assert inv_url_res.status_code == 400
+
+    # 3. Inactive customer rejected -> 403
+    inactive_email = f"inactive-cust-{uuid.uuid4().hex[:6]}@example.com"
+    u_inactive = await _create_portal_user(db_session, email=inactive_email, role=PORTAL_ROLE_CUSTOMER)
     u_inactive.is_active = False
     await db_session.commit()
     token_holder["id_token"] = _make_id_token(email=inactive_email, sub="sub-inact-1")
     st, ck = await _begin()
     assert (await async_client.post("/api/v1/auth/google/callback", json={"code": "c2", "state": st}, cookies=ck, headers=ORIGIN)).status_code == 403
 
-    # 3. Archived investor rejected -> 403
-    archived_email = f"archived-inv-{uuid.uuid4().hex[:6]}@example.com"
-    u_arch = await _create_portal_user(db_session, email=archived_email, role=PORTAL_ROLE_INVESTOR)
+    # 4. Archived customer rejected -> 403
+    archived_email = f"archived-cust-{uuid.uuid4().hex[:6]}@example.com"
+    u_arch = await _create_portal_user(db_session, email=archived_email, role=PORTAL_ROLE_CUSTOMER)
     u_arch.archived_at = datetime.now(UTC)
     await db_session.commit()
     token_holder["id_token"] = _make_id_token(email=archived_email, sub="sub-arch-1")
     st, ck = await _begin()
     assert (await async_client.post("/api/v1/auth/google/callback", json={"code": "c3", "state": st}, cookies=ck, headers=ORIGIN)).status_code == 403
 
-    # 4. Unverified existing investor (email_verified_at=None, google_id=None) rejected -> 403
-    unver_email = f"unver-inv-{uuid.uuid4().hex[:6]}@example.com"
-    u_unver = await _create_portal_user(db_session, email=unver_email, role=PORTAL_ROLE_INVESTOR)
-    u_unver.email_verified_at = None
-    await db_session.commit()
-    token_holder["id_token"] = _make_id_token(email=unver_email, sub="sub-unver-1")
+    # 4b. Existing investor account cannot authenticate via customer Google OAuth -> 403
+    existing_inv_email = f"existing-inv-{uuid.uuid4().hex[:6]}@example.com"
+    await _create_portal_user(db_session, email=existing_inv_email, role=PORTAL_ROLE_INVESTOR)
+    token_holder["id_token"] = _make_id_token(email=existing_inv_email, sub="sub-inv-only")
     st, ck = await _begin()
     assert (await async_client.post("/api/v1/auth/google/callback", json={"code": "c4", "state": st}, cookies=ck, headers=ORIGIN)).status_code == 403
 
@@ -517,23 +507,30 @@ async def test_investor_google_oauth_security_hardening_pkce_and_approval_gates(
     # 7. Invalid OAuth state rejected -> 400
     assert (await async_client.post("/api/v1/auth/google/callback", json={"code": "c7", "state": "invalid-state"}, cookies=ck_b, headers=ORIGIN)).status_code == 400
 
-    # 8. Replay of the same authorization request rejected -> 400
-    ok_email = f"ok-inv-{uuid.uuid4().hex[:6]}@example.com"
-    await _create_portal_user(db_session, email=ok_email, role=PORTAL_ROLE_INVESTOR)
-    token_holder["id_token"] = _make_id_token(email=ok_email, sub="sub-ok-1")
+    # 8. Replay of the same authorization request rejected -> 400 (customer login)
+    ok_cust_email = f"ok-cust-{uuid.uuid4().hex[:6]}@example.com"
+    await _create_portal_user(db_session, email=ok_cust_email, role=PORTAL_ROLE_CUSTOMER)
+    token_holder["id_token"] = _make_id_token(email=ok_cust_email, sub="sub-ok-1")
     st_ok, ck_ok = await _begin()
     first = await async_client.post("/api/v1/auth/google/callback", json={"code": "c8", "state": st_ok}, cookies=ck_ok, headers=ORIGIN)
     assert first.status_code == 200
+    assert "code_verifier" in captured_token_forms[-1]
+    assert first.json()["data"]["account_type"] == PORTAL_ROLE_CUSTOMER
+    assert first.json()["data"]["redirect_to"] == "/account"
     replay = await async_client.post("/api/v1/auth/google/callback", json={"code": "c8", "state": st_ok}, cookies=ck_ok, headers=ORIGIN)
     assert replay.status_code == 400
 
     # 9. Existing email/password investor login remains functional
+    ok_inv_email = f"ok-inv-{uuid.uuid4().hex[:6]}@example.com"
+    await _create_portal_user(db_session, email=ok_inv_email, role=PORTAL_ROLE_INVESTOR)
     pw_res = await async_client.post(
         "/api/v1/investor/login",
-        json={"email": ok_email, "password": "InitialPass#2026!"},
+        json={"email": ok_inv_email, "password": "InitialPass#2026!"},
         headers=ORIGIN,
     )
     assert pw_res.status_code == 200
+    assert pw_res.json()["data"]["account_type"] == PORTAL_ROLE_INVESTOR
+    assert pw_res.json()["data"]["redirect_to"] == "/investors/portal"
 
 
 @pytest.mark.asyncio
@@ -552,27 +549,27 @@ async def test_oauth_state_atomic_concurrency_expiry_and_db_fail_closed(db_sessi
     monkeypatch.setattr(settings, "GOOGLE_CLIENT_SECRET", "test-google-secret")
 
     # 1. Verify no raw secrets or tokens are stored in oauth_state_nonces; only SHA-256 digest
-    url_res = await async_client.get(f"/api/v1/auth/google/url?role={PORTAL_ROLE_INVESTOR}")
+    url_res = await async_client.get(f"/api/v1/auth/google/url?role={PORTAL_ROLE_CUSTOMER}")
     assert url_res.status_code == 200
     state = url_res.json()["state"]
     pkce_cookie = url_res.cookies.get("eb_google_pkce")
     state_hash = hashlib.sha256(state.encode("utf-8")).hexdigest()
     row = (await db_session.execute(select(OAuthStateNonce).where(OAuthStateNonce.state_hash == state_hash))).scalar_one()
     assert row.consumed_at is None
-    assert row.role == PORTAL_ROLE_INVESTOR
+    assert row.role == PORTAL_ROLE_CUSTOMER
 
     # 2. Concurrent state consumption across two independent DB sessions -> exactly one succeeds
     session_factory = async_sessionmaker(bind=db_session.bind, class_=AsyncSession, expire_on_commit=False)
 
     async def _try_consume():
         async with session_factory() as s:
-            return await auth_ep._consume_oauth_state_atomically(s, state, PORTAL_ROLE_INVESTOR, datetime.now(UTC))
+            return await auth_ep._consume_oauth_state_atomically(s, state, PORTAL_ROLE_CUSTOMER, datetime.now(UTC))
 
     results = await asyncio.gather(_try_consume(), _try_consume())
     assert sorted(results) == [False, True]
 
     # 3. Expired DB nonce is rejected even if HMAC state timestamp is fresh
-    url_exp = await async_client.get(f"/api/v1/auth/google/url?role={PORTAL_ROLE_INVESTOR}")
+    url_exp = await async_client.get(f"/api/v1/auth/google/url?role={PORTAL_ROLE_CUSTOMER}")
     exp_state = url_exp.json()["state"]
     exp_cookie = url_exp.cookies.get("eb_google_pkce")
     exp_hash = hashlib.sha256(exp_state.encode("utf-8")).hexdigest()
@@ -593,7 +590,7 @@ async def test_oauth_state_atomic_concurrency_expiry_and_db_fail_closed(db_sessi
     assert exp_res.status_code == 400
 
     # 4. Fail securely (503) if replay-protection database is unavailable
-    url_db = await async_client.get(f"/api/v1/auth/google/url?role={PORTAL_ROLE_INVESTOR}")
+    url_db = await async_client.get(f"/api/v1/auth/google/url?role={PORTAL_ROLE_CUSTOMER}")
     db_state = url_db.json()["state"]
     db_cookie = url_db.cookies.get("eb_google_pkce")
 
@@ -603,7 +600,7 @@ async def test_oauth_state_atomic_concurrency_expiry_and_db_fail_closed(db_sessi
     monkeypatch.setattr(AsyncSession, "execute", _raise_db_err)
 
     async_client.cookies.clear()
-    fail_url = await async_client.get(f"/api/v1/auth/google/url?role={PORTAL_ROLE_INVESTOR}")
+    fail_url = await async_client.get(f"/api/v1/auth/google/url?role={PORTAL_ROLE_CUSTOMER}")
     assert fail_url.status_code == 503
 
     fail_cb = await async_client.post(

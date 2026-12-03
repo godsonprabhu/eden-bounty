@@ -370,7 +370,7 @@ async def get_me(
     "/register",
     response_model=RegisterResponseEnvelope,
     status_code=status.HTTP_201_CREATED,
-    summary="Public registration for customer or investor portal accounts",
+    summary="Public registration for customer portal accounts",
 )
 async def register(
     request: Request,
@@ -380,11 +380,11 @@ async def register(
     validate_request_origin(request)
     await login_failure_throttle.ensure_allowed(request)
 
-    # 1. Role gating: only CUSTOMER or INVESTOR
-    if payload.role not in (PORTAL_ROLE_CUSTOMER, PORTAL_ROLE_INVESTOR):
+    # 1. Role gating: public registration is restricted to CUSTOMER accounts only.
+    if payload.role != PORTAL_ROLE_CUSTOMER:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Registration is only available for customer and investor accounts.",
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Public registration is only available for customer accounts. Investor accounts are provisioned by administrators.",
         )
 
     # 2. Validate password strength against company policy
@@ -589,17 +589,17 @@ async def _consume_oauth_state_atomically(db: AsyncSession, state: str, role: st
 @router.get(
     "/google/url",
     response_model=GoogleAuthUrlResponse,
-    summary="Get Google OAuth authorization URL",
+    summary="Get Google OAuth authorization URL (customer accounts only)",
 )
 async def google_auth_url(
     response: Response,
     db: Annotated[AsyncSession, Depends(get_db)],
     role: str = "CUSTOMER",
 ) -> GoogleAuthUrlResponse:
-    if role not in (PORTAL_ROLE_CUSTOMER, PORTAL_ROLE_INVESTOR):
+    if role != PORTAL_ROLE_CUSTOMER:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Google sign-in is only available for customer and investor accounts.",
+            detail="Google sign-in is only available for customer accounts.",
         )
 
     if not settings.GOOGLE_CLIENT_ID or not settings.GOOGLE_CLIENT_SECRET:
@@ -786,11 +786,11 @@ async def google_callback(
                 detail="State token role does not match request role.",
             )
 
-        # 2. Role gating
-        if effective_role not in (PORTAL_ROLE_CUSTOMER, PORTAL_ROLE_INVESTOR):
+        # 2. Role gating: Google OAuth is exclusively for CUSTOMER accounts
+        if effective_role != PORTAL_ROLE_CUSTOMER:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Google authentication is not permitted for administrative roles.",
+                detail="Google authentication is only available for customer accounts.",
             )
 
         now = datetime.now(UTC)
@@ -853,10 +853,10 @@ async def google_callback(
         user = (await db.execute(portal_stmt)).scalar_one_or_none()
 
         if user:
-            if user.role != effective_role:
+            if user.role != PORTAL_ROLE_CUSTOMER:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
-                    detail=f"This account is registered for the {user.role.lower()} portal. Please sign in through the correct portal.",
+                    detail="Google sign-in is only available for customer accounts. Please sign in through the investor portal.",
                 )
             if user.archived_at is not None:
                 raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This account has been archived.")
@@ -873,11 +873,6 @@ async def google_callback(
                     detail="This email is linked to a different Google account.",
                 )
             if not user.google_id:
-                if effective_role == PORTAL_ROLE_INVESTOR and user.email_verified_at is None:
-                    raise HTTPException(
-                        status_code=status.HTTP_403_FORBIDDEN,
-                        detail="Investor account email must be verified before linking a Google identity.",
-                    )
                 user.google_id = google_id
             if user.email_verified_at is None:
                 user.email_verified_at = now
@@ -885,15 +880,10 @@ async def google_callback(
             user.locked_until = None
             user.last_login_at = now
         else:
-            if effective_role == PORTAL_ROLE_INVESTOR:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="No authorized investor account exists for this Google identity. Investor access requires prior administrative approval.",
-                )
             user = PortalUser(
                 email=email,
                 password_hash=make_unusable_password(),
-                role=effective_role,
+                role=PORTAL_ROLE_CUSTOMER,
                 full_name=name,
                 is_active=True,
                 email_verified_at=now,

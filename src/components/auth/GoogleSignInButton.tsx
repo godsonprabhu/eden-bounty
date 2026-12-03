@@ -6,7 +6,7 @@ import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 interface GoogleSignInButtonProps {
-  role?: "CUSTOMER" | "INVESTOR";
+  role?: "CUSTOMER";
   label?: string;
   className?: string;
 }

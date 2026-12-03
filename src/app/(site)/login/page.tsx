@@ -361,23 +361,14 @@ function AdminLoginForm() {
       </form>
 
       {/* Registration Options */}
-      <div className="mt-5 p-3.5 bg-panel-2 rounded-[2px] border border-line space-y-2 text-xs">
+      <div className="mt-5 p-3.5 bg-panel-2 rounded-[2px] border border-line text-xs">
         <div className="flex items-center justify-between gap-3">
           <span className="text-ink-muted">New customer?</span>
           <Link
-            href="/register?role=customer"
+            href="/register"
             className="font-mono text-[11px] uppercase tracking-wider text-brand font-semibold hover:underline"
           >
             Register Customer Account →
-          </Link>
-        </div>
-        <div className="flex items-center justify-between gap-3 pt-2 border-t border-line/60">
-          <span className="text-ink-muted">New investor?</span>
-          <Link
-            href="/register?role=investor"
-            className="font-mono text-[11px] uppercase tracking-wider text-brand font-semibold hover:underline"
-          >
-            Register Investor Account →
           </Link>
         </div>
       </div>

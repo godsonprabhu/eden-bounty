@@ -6,7 +6,6 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { AlertCircle, ArrowLeft, ArrowRight, Eye, EyeOff, Loader2, Lock, Mail } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { BrandMark, Shell } from "@/components/site/primitives";
-import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 
 const inputCls =
   "eb-glass-inset block min-h-[3.25rem] w-full pl-11 text-[0.95rem] text-ink placeholder:text-ink-subtle/80 transition-[border-color,box-shadow] duration-300 focus-visible:border-brand focus-visible:shadow-[0_0_0_4px_var(--eb-glow)] focus-visible:outline-none disabled:opacity-50";
@@ -101,17 +100,7 @@ export default function InvestorLoginPage() {
               </div>
             )}
 
-            <div className="mt-8 space-y-3">
-              <GoogleSignInButton role="INVESTOR" label="Continue with Google (Investor)" />
-              <div className="relative flex items-center justify-center my-4">
-                <div className="border-t border-line w-full" />
-                <span className="bg-panel px-3 text-[10px] font-mono uppercase tracking-widest text-ink-subtle shrink-0">
-                  Or Sign In with Corporate Email
-                </span>
-              </div>
-            </div>
-
-            <form onSubmit={submit} noValidate aria-label="Investor sign in" className="space-y-5">
+            <form onSubmit={submit} noValidate aria-label="Investor sign in" className="mt-8 space-y-5">
               <div>
                 <label htmlFor={emailId} className="mb-2 block font-mono text-[0.66rem] uppercase tracking-[0.2em] text-ink-muted">Email</label>
                 <div className="relative">
@@ -160,18 +149,11 @@ export default function InvestorLoginPage() {
               </button>
             </form>
 
-            {/* Investor Public Registration Option */}
-            <div className="mt-5 p-3.5 bg-panel-2 rounded-[2px] border border-line flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs">
-              <div>
-                <span className="block font-semibold text-ink">New investor?</span>
-                <span className="text-[11px] text-ink-muted">Public registration is open to verified individuals and institutions.</span>
-              </div>
-              <Link
-                href="/register?role=investor"
-                className="shrink-0 font-mono text-[11px] uppercase tracking-wider text-brand font-semibold hover:underline"
-              >
-                Register Account →
-              </Link>
+            <div className="mt-5 p-3.5 bg-panel-2 rounded-[2px] border border-line text-xs">
+              <span className="block font-semibold text-ink">Admin-provisioned access</span>
+              <span className="text-[11px] text-ink-muted">
+                Investor accounts are created by authorized administrators using issued credentials. Public investor registration is disabled.
+              </span>
             </div>
 
             <div className="mt-3 flex items-center justify-between gap-3 p-3 bg-panel rounded-[2px] border border-line text-xs">
@@ -187,9 +169,6 @@ export default function InvestorLoginPage() {
             <div className="mt-8 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-line pt-6 text-xs text-ink-subtle">
               <Link href="/" className="inline-flex min-h-11 items-center gap-2 font-mono uppercase tracking-[0.18em] hover:text-brand">
                 <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Main website
-              </Link>
-              <Link href="/register?role=investor" className="min-h-11 content-center font-semibold text-brand underline decoration-brand underline-offset-4 hover:text-brand-hover">
-                Create an Investor Account →
               </Link>
             </div>
           </div>

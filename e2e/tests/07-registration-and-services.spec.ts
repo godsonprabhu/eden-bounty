@@ -218,63 +218,32 @@ test.describe("Phase 6: Client Changes, Services Redesign, and Registration Acce
     await expect(page.getByRole("heading", { level: 1 })).toContainText(/Welcome, New Test Customer/i);
   });
 
-  // Test 7 (Requirements 2, 3, 6): Investor registration, email verification, and login to /investors/portal
-  test("7. Investor registration, email verification, and login to /investors/portal", async ({ page }) => {
-    test.setTimeout(90_000);
+  // Test 7: Public investor registration and investor Google OAuth are disabled
+  test("7. Public investor registration and investor Google OAuth are disabled", async ({ page, request }) => {
     const suffix = `${Date.now()}_${Math.floor(Math.random() * 10000)}`;
     const email = `newinvestor-${suffix}@example.com`;
-    const password = "Investor-Password-99!";
 
-    // 1. Visit /register?role=investor
+    // 1. Visiting /register?role=investor does not show investor registration
     await page.goto("/register?role=investor");
     await expect(page.getByRole("heading", { name: /Register for Portal Access/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Investor Portal/i })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Create Investor Account/i })).toHaveCount(0);
 
-    // 2. Fill registration form
-    await page.locator('input[name="fullName"]').fill("New Test Investor");
-    await page.locator('input[name="email"]').fill(email);
-    await page.locator('input[name="password"]').fill(password);
-    await page.locator('input[name="confirmPassword"]').fill(password);
-    await page.locator('input[name="termsAccepted"]').check();
+    // 2. Direct API attempt to register as INVESTOR is rejected
+    const invRegResponse = await request.post("/api/v1/auth/register", {
+      data: {
+        role: "INVESTOR",
+        email,
+        password: "Investor-Password-99!",
+        full_name: "Blocked Investor",
+      },
+    });
+    expect([403, 422]).toContain(invRegResponse.status());
 
-    const registerPromise = page.waitForResponse(
-      (resp) => resp.url().includes("/api/v1/auth/register") && resp.request().method() === "POST"
-    );
-    await page.getByRole("button", { name: /Create Investor Account/i }).click();
-    const regResp = await registerPromise;
-    expect(regResp.status()).toBe(201);
-    const regBody = await regResp.json();
-
-    // 3. Security: Verify public registration response NEVER discloses verification tokens or links
-    expect(regBody?.data?.verification_link).toBeFalsy();
-    expect(regBody?.data).not.toHaveProperty("token");
-    expect(JSON.stringify(regBody)).not.toContain("token=");
-
-    // Verify UI confirms registration without displaying verification links or secret tokens
-    await expect(page.getByText(/Registration Successful/i)).toBeVisible();
-    await expect(page.getByRole("link", { name: /Verify Email Address Now/i })).toHaveCount(0);
-    await expect(page.locator("body")).not.toContainText("token=");
-
-    // 4. Test unverified investor login block on dedicated investor login
+    // 3. Dedicated /investors/login has no Google sign-in button and no public registration link
     await page.goto("/investors/login");
-    await page.locator('input[name="email"]').fill(email);
-    await page.locator('input[name="password"]').fill(password);
-    await page.getByRole("button", { name: /Sign in/i }).click();
-    await expect(page.getByText(/Please verify your email address before signing in/i)).toBeVisible();
-    await expect(page).toHaveURL(/\/investors\/login/);
-
-    // 5. Complete verification using controlled local administrative CLI workflow
-    const verifyLink = getVerificationLinkCLI(email);
-    expect(verifyLink).toContain("/verify-email#token=");
-
-    await page.goto(verifyLink);
-    await expect(page.getByText(/Email Verified Successfully/i)).toBeVisible({ timeout: 20_000 });
-
-    // 6. Sign in on investor portal login -> Successfully lands on /investors/portal
-    await page.goto("/investors/login");
-    await page.locator('input[name="email"]').fill(email);
-    await page.locator('input[name="password"]').fill(password);
-    await page.getByRole("button", { name: /Sign in/i }).click();
-    await expect(page).toHaveURL(/\/investors\/portal/, { timeout: 30_000 });
+    await expect(page.getByRole("button", { name: /Continue with Google/i })).toHaveCount(0);
+    await expect(page.locator('a[href*="/register"]')).toHaveCount(0);
   });
 
   // Test 8 (Requirement 7): Admin login at /login -> /admin and prohibit public admin registration
@@ -383,20 +352,12 @@ test.describe("Phase 6: Client Changes, Services Redesign, and Registration Acce
     expect(data.state).toBeNull();
     expect(data.message).toContain("Google OAuth 2.0 is not configured on this server");
 
-    // Also verify for INVESTOR role
-    const invResponse = await request.get("/api/v1/auth/google/url?role=INVESTOR");
-    expect(invResponse.status()).toBe(200);
-    const invData = await invResponse.json();
-    expect(invData.configured).toBe(false);
-    expect(invData.url).toBeNull();
-
-    // 2. Rejects invalid administrative roles with HTTP 400
-    const invalidRoleResponse = await request.get("/api/v1/auth/google/url?role=ADMIN");
-    expect(invalidRoleResponse.status()).toBe(400);
-    const adminErr = await invalidRoleResponse.json();
-    expect(adminErr.detail).toContain("Google sign-in is only available for customer and investor accounts");
-
-    const superAdminResponse = await request.get("/api/v1/auth/google/url?role=SUPER_ADMIN");
-    expect(superAdminResponse.status()).toBe(400);
+    // 2. Rejects non-customer roles (INVESTOR, ADMIN, SUPER_ADMIN) with HTTP 400
+    for (const disallowedRole of ["INVESTOR", "ADMIN", "SUPER_ADMIN"]) {
+      const invalidRoleResponse = await request.get(`/api/v1/auth/google/url?role=${disallowedRole}`);
+      expect(invalidRoleResponse.status()).toBe(400);
+      const err = await invalidRoleResponse.json();
+      expect(err.detail).toContain("Google sign-in is only available for customer accounts");
+    }
   });
 });
