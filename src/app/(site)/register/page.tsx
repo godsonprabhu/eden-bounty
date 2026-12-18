@@ -23,7 +23,6 @@ import { siteConfig } from "@/config/site";
 import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { FormFieldError, getInputValidationClasses } from "@/components/ui/states";
-import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 
 const EMAIL_REGEX = /^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$/;
 
@@ -209,7 +208,6 @@ function RegisterForm() {
 
           {/* Enterprise SSO / Continue with Google (Customer only) */}
           <div className="space-y-2">
-            <GoogleSignInButton role="CUSTOMER" label="Continue with Google" />
           </div>
 
           <div className="relative flex items-center justify-center my-4">

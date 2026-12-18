@@ -27,7 +27,6 @@ import { useToast } from "@/hooks/useToast";
 import { sanitizeAdminReturnUrl } from "@/hooks/useSessionExpiry";
 import { FormFieldError, FormErrorSummary, getInputValidationClasses } from "@/components/ui/states";
 import { sanitizeErrorMessage } from "@/components/ui/states/StateError";
-import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 
 const EMAIL_REGEX = /^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$/;
 
@@ -190,7 +189,6 @@ function AdminLoginForm() {
       )}
 
       <div className="mb-6 space-y-3">
-        <GoogleSignInButton role="CUSTOMER" label="Continue with Google" />
         <div className="relative flex items-center justify-center my-4">
           <div className="border-t border-line w-full" />
           <span className="bg-panel px-3 text-[10px] font-mono uppercase tracking-widest text-ink-subtle shrink-0">
