@@ -242,7 +242,7 @@ export async function fetchAdminInvestorContent(
   csrfToken?: string | null
 ): Promise<InvestorContentItem[]> {
   const q = section ? `?section=${encodeURIComponent(section)}` : "";
-  const res = await fetch(`${API_BASE_URL}/api/v1/admin/investor-content${q}`, {
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/investor-content${q}`, {
     method: "GET",
     headers: makeHeaders(csrfToken, false),
     credentials: "include",
@@ -255,7 +255,7 @@ export async function createAdminInvestorContent(
   payload: InvestorContentPayload,
   csrfToken: string | null
 ): Promise<InvestorContentItem> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/admin/investor-content`, {
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/investor-content`, {
     method: "POST",
     headers: makeHeaders(csrfToken, true),
     credentials: "include",
@@ -270,7 +270,7 @@ export async function updateAdminInvestorContent(
   payload: Partial<InvestorContentPayload>,
   csrfToken: string | null
 ): Promise<InvestorContentItem> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/admin/investor-content/${id}`, {
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/investor-content/${id}`, {
     method: "PUT",
     headers: makeHeaders(csrfToken, true),
     credentials: "include",
@@ -285,7 +285,7 @@ export async function togglePublishInvestorContent(
   isPublished: boolean,
   csrfToken: string | null
 ): Promise<InvestorContentItem> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/admin/investor-content/${id}/publish`, {
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/investor-content/${id}/publish`, {
     method: "POST",
     headers: makeHeaders(csrfToken, true),
     credentials: "include",
@@ -299,7 +299,7 @@ export async function deleteAdminInvestorContent(
   id: string,
   csrfToken: string | null
 ): Promise<void> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/admin/investor-content/${id}`, {
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/investor-content/${id}`, {
     method: "DELETE",
     headers: makeHeaders(csrfToken, true),
     credentials: "include",
@@ -312,7 +312,7 @@ export async function deleteAdminInvestorContent(
 // ----------------------------------------------------------------------
 
 export async function fetchAdminServices(csrfToken?: string | null): Promise<ServiceItem[]> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/admin/services`, {
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/services`, {
     method: "GET",
     headers: makeHeaders(csrfToken, false),
     credentials: "include",
@@ -325,7 +325,7 @@ export async function createAdminService(
   payload: ServicePayload,
   csrfToken: string | null
 ): Promise<ServiceItem> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/admin/services`, {
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/services`, {
     method: "POST",
     headers: makeHeaders(csrfToken, true),
     credentials: "include",
@@ -340,7 +340,7 @@ export async function updateAdminService(
   payload: Partial<ServicePayload>,
   csrfToken: string | null
 ): Promise<ServiceItem> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/admin/services/${id}`, {
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/services/${id}`, {
     method: "PUT",
     headers: makeHeaders(csrfToken, true),
     credentials: "include",
@@ -355,7 +355,7 @@ export async function togglePublishService(
   isActive: boolean,
   csrfToken: string | null
 ): Promise<ServiceItem> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/admin/services/${id}/publish`, {
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/services/${id}/publish`, {
     method: "PATCH",
     headers: makeHeaders(csrfToken, true),
     credentials: "include",
@@ -369,7 +369,7 @@ export async function deleteAdminService(
   id: string,
   csrfToken: string | null
 ): Promise<void> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/admin/services/${id}`, {
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/services/${id}`, {
     method: "DELETE",
     headers: makeHeaders(csrfToken, true),
     credentials: "include",
@@ -382,7 +382,7 @@ export async function deleteAdminService(
 // ----------------------------------------------------------------------
 
 export async function fetchAdminCompanyProfile(csrfToken?: string | null): Promise<CompanySetting> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/admin/company/profile`, {
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/company/profile`, {
     method: "GET",
     headers: makeHeaders(csrfToken, false),
     credentials: "include",
@@ -395,7 +395,7 @@ export async function updateAdminCompanyProfile(
   payload: Partial<CompanySetting>,
   csrfToken: string | null
 ): Promise<CompanySetting> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/admin/company/profile`, {
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/company/profile`, {
     method: "PUT",
     headers: makeHeaders(csrfToken, true),
     credentials: "include",
@@ -406,7 +406,7 @@ export async function updateAdminCompanyProfile(
 }
 
 export async function fetchAdminDirectors(csrfToken?: string | null): Promise<DirectorItem[]> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/admin/company/directors`, {
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/company/directors`, {
     method: "GET",
     headers: makeHeaders(csrfToken, false),
     credentials: "include",
@@ -419,7 +419,7 @@ export async function createAdminDirector(
   payload: DirectorPayload,
   csrfToken: string | null
 ): Promise<DirectorItem> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/admin/company/directors`, {
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/company/directors`, {
     method: "POST",
     headers: makeHeaders(csrfToken, true),
     credentials: "include",
@@ -434,7 +434,7 @@ export async function updateAdminDirector(
   payload: Partial<DirectorPayload>,
   csrfToken: string | null
 ): Promise<DirectorItem> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/admin/company/directors/${id}`, {
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/company/directors/${id}`, {
     method: "PUT",
     headers: makeHeaders(csrfToken, true),
     credentials: "include",
@@ -448,7 +448,7 @@ export async function deleteAdminDirector(
   id: string,
   csrfToken: string | null
 ): Promise<void> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/admin/company/directors/${id}`, {
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/company/directors/${id}`, {
     method: "DELETE",
     headers: makeHeaders(csrfToken, true),
     credentials: "include",
@@ -517,7 +517,7 @@ export async function submitInvestorComment(payload: {
   subject?: string;
   comment: string;
 }): Promise<InvestorCommentItem> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/investor/comments`, {
+  const res = await fetch(`${API_BASE_URL}/api/portal/investor/comments`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -531,7 +531,7 @@ export async function submitInvestorComment(payload: {
 }
 
 export async function fetchMyInvestorComments(): Promise<InvestorCommentItem[]> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/investor/comments`, {
+  const res = await fetch(`${API_BASE_URL}/api/portal/investor/comments`, {
     headers: {
       Accept: "application/json",
     },
@@ -552,7 +552,7 @@ export async function fetchAdminInvestorComments(params?: {
   if (params?.search && params.search.trim()) {
     q.set("search", params.search.trim());
   }
-  const url = `${API_BASE_URL}/api/v1/admin/investor-comments${q.toString() ? `?${q.toString()}` : ""}`;
+  const url = `${API_BASE_URL}/api/admin/cms/investor-comments${q.toString() ? `?${q.toString()}` : ""}`;
   const res = await fetch(url, {
     headers: {
       Accept: "application/json",
@@ -571,7 +571,7 @@ export async function updateAdminInvestorCommentStatus(
   },
   csrfToken: string | null
 ): Promise<AdminInvestorCommentItem> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/admin/investor-comments/${commentId}/status`, {
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/investor-comments/${commentId}/status`, {
     method: "PATCH",
     headers: makeHeaders(csrfToken, true),
     credentials: "include",
@@ -673,7 +673,7 @@ export async function fetchAdminInvestors(
   csrfToken?: string | null
 ): Promise<InvestorOptionItem[]> {
   const q = search ? `?search=${encodeURIComponent(search.trim())}` : "";
-  const res = await fetch(`${API_BASE_URL}/api/v1/admin/investors${q}`, {
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/investors${q}`, {
     headers: makeHeaders(csrfToken, false),
     credentials: "include",
   });
@@ -685,7 +685,7 @@ export async function fetchAdminInvestorKitDocuments(
   investorId: string,
   csrfToken?: string | null
 ): Promise<InvestorKitDocumentItem[]> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/admin/investors/${investorId}/kit-documents`, {
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/investors/${investorId}/kit-documents`, {
     headers: makeHeaders(csrfToken, false),
     credentials: "include",
   });
@@ -698,7 +698,7 @@ export async function createAdminInvestorKitDocument(
   payload: InvestorKitDocumentPayload,
   csrfToken: string | null
 ): Promise<InvestorKitDocumentItem> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/admin/investors/${investorId}/kit-documents`, {
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/investors/${investorId}/kit-documents`, {
     method: "POST",
     headers: makeHeaders(csrfToken, true),
     credentials: "include",
@@ -713,7 +713,7 @@ export async function updateAdminInvestorKitDocument(
   payload: Partial<InvestorKitDocumentPayload>,
   csrfToken: string | null
 ): Promise<InvestorKitDocumentItem> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/admin/kit-documents/${id}`, {
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/kit-documents/${id}`, {
     method: "PUT",
     headers: makeHeaders(csrfToken, true),
     credentials: "include",
@@ -727,7 +727,7 @@ export async function deleteAdminInvestorKitDocument(
   id: string,
   csrfToken: string | null
 ): Promise<void> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/admin/kit-documents/${id}`, {
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/kit-documents/${id}`, {
     method: "DELETE",
     headers: makeHeaders(csrfToken, true),
     credentials: "include",
@@ -739,7 +739,7 @@ export async function togglePublishInvestorKitDocument(
   id: string,
   csrfToken: string | null
 ): Promise<InvestorKitDocumentItem> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/admin/kit-documents/${id}/publish`, {
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/kit-documents/${id}/publish`, {
     method: "PATCH",
     headers: makeHeaders(csrfToken, true),
     credentials: "include",
@@ -752,7 +752,7 @@ export async function fetchAdminInvestorDividends(
   investorId: string,
   csrfToken?: string | null
 ): Promise<InvestorDividendItem[]> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/admin/investors/${investorId}/dividends`, {
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/investors/${investorId}/dividends`, {
     headers: makeHeaders(csrfToken, false),
     credentials: "include",
   });
@@ -765,7 +765,7 @@ export async function createAdminInvestorDividend(
   payload: InvestorDividendPayload,
   csrfToken: string | null
 ): Promise<InvestorDividendItem> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/admin/investors/${investorId}/dividends`, {
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/investors/${investorId}/dividends`, {
     method: "POST",
     headers: makeHeaders(csrfToken, true),
     credentials: "include",
@@ -780,7 +780,7 @@ export async function updateAdminInvestorDividend(
   payload: Partial<InvestorDividendPayload>,
   csrfToken: string | null
 ): Promise<InvestorDividendItem> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/admin/dividends/${id}`, {
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/dividends/${id}`, {
     method: "PUT",
     headers: makeHeaders(csrfToken, true),
     credentials: "include",
@@ -794,7 +794,7 @@ export async function deleteAdminInvestorDividend(
   id: string,
   csrfToken: string | null
 ): Promise<void> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/admin/dividends/${id}`, {
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/dividends/${id}`, {
     method: "DELETE",
     headers: makeHeaders(csrfToken, true),
     credentials: "include",
@@ -806,7 +806,7 @@ export async function togglePublishInvestorDividend(
   id: string,
   csrfToken: string | null
 ): Promise<InvestorDividendItem> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/admin/dividends/${id}/publish`, {
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/dividends/${id}/publish`, {
     method: "PATCH",
     headers: makeHeaders(csrfToken, true),
     credentials: "include",
@@ -816,7 +816,7 @@ export async function togglePublishInvestorDividend(
 }
 
 export async function fetchInvestorKitDocuments(): Promise<InvestorKitDocumentItem[]> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/investor/kit-documents`, {
+  const res = await fetch(`${API_BASE_URL}/api/portal/investor/kit-documents`, {
     headers: {
       Accept: "application/json",
     },
@@ -827,7 +827,7 @@ export async function fetchInvestorKitDocuments(): Promise<InvestorKitDocumentIt
 }
 
 export async function fetchInvestorDividends(): Promise<InvestorDividendItem[]> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/investor/dividends`, {
+  const res = await fetch(`${API_BASE_URL}/api/portal/investor/dividends`, {
     headers: {
       Accept: "application/json",
     },
@@ -842,11 +842,11 @@ export async function fetchInvestorDividends(): Promise<InvestorDividendItem[]> 
 // ----------------------------------------------------------------------
 
 export function getAdminKitDocumentDownloadUrl(id: string): string {
-  return `${API_BASE_URL}/api/v1/admin/kit-documents/${encodeURIComponent(id)}/download`;
+  return `${API_BASE_URL}/api/admin/cms/kit-documents/${encodeURIComponent(id)}/download`;
 }
 
 export function getAdminDividendDocumentDownloadUrl(id: string): string {
-  return `${API_BASE_URL}/api/v1/admin/dividends/${encodeURIComponent(id)}/download`;
+  return `${API_BASE_URL}/api/admin/cms/dividends/${encodeURIComponent(id)}/download`;
 }
 
 export async function uploadAdminInvestorKitDocumentFile(
@@ -878,7 +878,7 @@ export async function uploadAdminInvestorKitDocumentFile(
   }
 
   const res = await fetch(
-    `${API_BASE_URL}/api/v1/admin/investors/${encodeURIComponent(investorId)}/kit-documents/upload?${q.toString()}`,
+    `${API_BASE_URL}/api/admin/cms/investors/${encodeURIComponent(investorId)}/kit-documents/upload?${q.toString()}`,
     {
       method: "POST",
       headers,
@@ -905,7 +905,7 @@ export async function replaceAdminInvestorKitDocumentFile(
   }
 
   const res = await fetch(
-    `${API_BASE_URL}/api/v1/admin/kit-documents/${encodeURIComponent(id)}/upload?${q.toString()}`,
+    `${API_BASE_URL}/api/admin/cms/kit-documents/${encodeURIComponent(id)}/upload?${q.toString()}`,
     {
       method: "POST",
       headers,
@@ -932,7 +932,7 @@ export async function uploadAdminInvestorDividendDocument(
   }
 
   const res = await fetch(
-    `${API_BASE_URL}/api/v1/admin/dividends/${encodeURIComponent(dividendId)}/upload?${q.toString()}`,
+    `${API_BASE_URL}/api/admin/cms/dividends/${encodeURIComponent(dividendId)}/upload?${q.toString()}`,
     {
       method: "POST",
       headers,
@@ -956,7 +956,7 @@ export async function detachAdminInvestorDividendDocument(
   }
 
   const res = await fetch(
-    `${API_BASE_URL}/api/v1/admin/dividends/${encodeURIComponent(dividendId)}/document`,
+    `${API_BASE_URL}/api/admin/cms/dividends/${encodeURIComponent(dividendId)}/document`,
     {
       method: "DELETE",
       headers,
@@ -993,7 +993,7 @@ export async function uploadAdminMediaFile(
   }
 
   const res = await fetch(
-    `${API_BASE_URL}/api/v1/admin/media/upload?${q.toString()}`,
+    `${API_BASE_URL}/api/admin/storage/media?${q.toString()}`,
     {
       method: "POST",
       headers,
@@ -1006,7 +1006,7 @@ export async function uploadAdminMediaFile(
 }
 
 export function getAdminCompanyProfilePdfDownloadUrl(): string {
-  return `${API_BASE_URL}/api/v1/admin/company/profile-pdf/download`;
+  return `${API_BASE_URL}/api/admin/storage/company/profile.pdf`;
 }
 
 export async function uploadAdminCompanyProfilePdf(
@@ -1023,7 +1023,7 @@ export async function uploadAdminCompanyProfilePdf(
   }
 
   const res = await fetch(
-    `${API_BASE_URL}/api/v1/admin/company/profile-pdf?${q.toString()}`,
+    `${API_BASE_URL}/api/admin/storage/company?${q.toString()}`,
     {
       method: "POST",
       headers,
@@ -1046,7 +1046,7 @@ export async function detachAdminCompanyProfilePdf(
   }
 
   const res = await fetch(
-    `${API_BASE_URL}/api/v1/admin/company/profile-pdf`,
+    `${API_BASE_URL}/api/admin/storage/company`,
     {
       method: "DELETE",
       headers,
@@ -1058,7 +1058,7 @@ export async function detachAdminCompanyProfilePdf(
 }
 
 export function getAdminDirectorPhotoUrl(id: string): string {
-  return `/api/v1/admin/directors/${encodeURIComponent(id)}/photo`;
+  return `/api/admin/storage/directors/${encodeURIComponent(id)}/photo`;
 }
 
 export async function uploadAdminDirectorPhoto(
@@ -1076,7 +1076,7 @@ export async function uploadAdminDirectorPhoto(
   }
 
   const res = await fetch(
-    `${API_BASE_URL}/api/v1/admin/directors/${encodeURIComponent(directorId)}/photo?${q.toString()}`,
+    `${API_BASE_URL}/api/admin/storage/directors/${encodeURIComponent(directorId)}/photo?${q.toString()}`,
     {
       method: "POST",
       headers,
@@ -1100,7 +1100,7 @@ export async function detachAdminDirectorPhoto(
   }
 
   const res = await fetch(
-    `${API_BASE_URL}/api/v1/admin/directors/${encodeURIComponent(directorId)}/photo`,
+    `${API_BASE_URL}/api/admin/storage/directors/${encodeURIComponent(directorId)}/photo`,
     {
       method: "DELETE",
       headers,
@@ -1121,7 +1121,7 @@ export interface InvestorContentUploadOptions {
 }
 
 export function getAdminInvestorContentDownloadUrl(id: string): string {
-  return `${API_BASE_URL}/api/v1/admin/investor-content/${encodeURIComponent(id)}/download`;
+  return `${API_BASE_URL}/api/admin/cms/investor-content/${encodeURIComponent(id)}/download`;
 }
 
 export async function uploadAdminInvestorContentDocument(
@@ -1143,7 +1143,7 @@ export async function uploadAdminInvestorContentDocument(
   }
 
   const res = await fetch(
-    `${API_BASE_URL}/api/v1/admin/investor-content/${encodeURIComponent(id)}/document?${q.toString()}`,
+    `${API_BASE_URL}/api/admin/cms/investor-content/${encodeURIComponent(id)}/document?${q.toString()}`,
     {
       method: "POST",
       headers,
@@ -1167,7 +1167,7 @@ export async function detachAdminInvestorContentDocument(
   }
 
   const res = await fetch(
-    `${API_BASE_URL}/api/v1/admin/investor-content/${encodeURIComponent(id)}/document`,
+    `${API_BASE_URL}/api/admin/cms/investor-content/${encodeURIComponent(id)}/document`,
     {
       method: "DELETE",
       headers,
@@ -1192,7 +1192,7 @@ export async function changeAdminInvestorContentVisibility(
   }
 
   const res = await fetch(
-    `${API_BASE_URL}/api/v1/admin/investor-content/${encodeURIComponent(id)}/visibility`,
+    `${API_BASE_URL}/api/admin/cms/investor-content/${encodeURIComponent(id)}/visibility`,
     {
       method: "PATCH",
       headers,

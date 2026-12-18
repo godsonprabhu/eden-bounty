@@ -1,9 +1,6 @@
 import { NextResponse } from "next/server";
-
-function getBackendUrl(): string {
-  const url = process.env.INTERNAL_BACKEND_URL || "http://127.0.0.1:8000";
-  return url.replace(/\/+$/, "");
-}
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 export async function POST(request: Request) {
   try {
@@ -19,38 +16,32 @@ export async function POST(request: Request) {
     }
 
     const pubArray = Array.isArray(publications) ? publications : [];
+    const normalizedEmail = email.trim().toLowerCase();
     const payload = {
-      email: email.trim(),
+      email: normalizedEmail,
       disclosure: pubArray.includes("disclosure"),
       financial_statement: pubArray.includes("financial_statement"),
       annual_report: pubArray.includes("annual_report"),
       announcements: pubArray.includes("announcements"),
       consent: Boolean(consent),
+      updated_at: new Date().toISOString(),
     };
 
-    const cookieHeader = request.headers.get("cookie") || "";
-    const backendRes = await fetch(`${getBackendUrl()}/api/v1/investor/alerts/preferences`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Cookie: cookieHeader,
-      },
-      body: JSON.stringify(payload),
-    });
+    const admin = createSupabaseAdminClient();
+    const { data, error } = await admin
+      .from("investor_alert_preferences")
+      .upsert(payload, { onConflict: "email" })
+      .select()
+      .single();
 
-    if (!backendRes.ok) {
-      const err = await backendRes.json().catch(() => ({}));
-      return NextResponse.json(
-        { error: err.detail || "Failed to update alert preferences." },
-        { status: backendRes.status }
-      );
+    if (error) {
+      return NextResponse.json({ error: "Failed to update alert preferences." }, { status: 500 });
     }
 
-    const data = await backendRes.json();
     return NextResponse.json({
       success: true,
-      message: `Alert preferences saved successfully for ${email}.`,
-      data: data.data,
+      message: `Alert preferences saved successfully for ${normalizedEmail}.`,
+      data,
     });
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : "Unable to process subscription.";
@@ -58,21 +49,29 @@ export async function POST(request: Request) {
   }
 }
 
-export async function GET(request: Request) {
+export async function GET() {
   try {
-    const cookieHeader = request.headers.get("cookie") || "";
-    const backendRes = await fetch(`${getBackendUrl()}/api/v1/investor/alerts/preferences`, {
-      headers: {
-        Cookie: cookieHeader,
-      },
-    });
+    const supabase = await createSupabaseServerClient();
+    const {
+      data: { user },
+      error: authErr,
+    } = await supabase.auth.getUser();
 
-    if (!backendRes.ok) {
-      return NextResponse.json({ error: "Failed to fetch preferences" }, { status: backendRes.status });
+    if (authErr || !user?.email) {
+      return NextResponse.json({ error: "Authentication required." }, { status: 401 });
     }
 
-    const data = await backendRes.json();
-    return NextResponse.json(data);
+    const { data, error } = await supabase
+      .from("investor_alert_preferences")
+      .select("*")
+      .eq("email", user.email.toLowerCase())
+      .maybeSingle();
+
+    if (error) {
+      return NextResponse.json({ error: "Failed to fetch preferences" }, { status: 500 });
+    }
+
+    return NextResponse.json({ data });
   } catch {
     return NextResponse.json({ error: "Failed to fetch preferences" }, { status: 500 });
   }
