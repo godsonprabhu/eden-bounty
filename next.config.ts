@@ -25,7 +25,7 @@ const previewDevOrigins = (() => {
 
 const nextConfig: NextConfig = {
   ...(process.env.NODE_ENV === "development"
-    ? { allowedDevOrigins: ["192.168.0.123", ...previewDevOrigins] }
+    ? { allowedDevOrigins: ["127.0.0.1", "192.168.0.123", ...previewDevOrigins] }
     : {}),
   reactStrictMode: true,
   // Self-contained server bundle for the production Docker image (no effect on `next dev`).

@@ -167,13 +167,21 @@ const AREAS: Array<{ prefix: string; cookie: string; login: string; returnUrl: b
 ];
 
 function buildContentSecurityPolicy(nonce: string, isDev: boolean, reportUri?: string): string {
+  let supabaseOrigin = "";
+  try {
+    if (process.env.NEXT_PUBLIC_SUPABASE_URL) {
+      supabaseOrigin = ` ${new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).origin}`;
+    }
+  } catch {
+    supabaseOrigin = "";
+  }
   const directives = [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
-    `connect-src 'self'${isDev ? " ws: wss:" : ""}`,
+    `connect-src 'self'${supabaseOrigin}${isDev ? " ws: wss:" : ""}`,
     "media-src 'self'",
     "worker-src 'self' blob:",
     "manifest-src 'self'",
