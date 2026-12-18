@@ -5,7 +5,11 @@ import type { PortalSummary } from "@/types/portal";
 
 /** Totals for customers, investors, enquiries, orders and (for super administrators) investments. */
 export function PortalSummaryCards() {
-  const summary = useResource<PortalSummary>("/admin/dashboard/portal-summary");
+  const summary = useResource<PortalSummary>(
+    process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true"
+      ? "/api/admin/portal-summary"
+      : "/admin/dashboard/portal-summary"
+  );
   return (
     <section aria-label="Customers, investors and orders">
       <h2 className="mb-3 font-mono text-[0.66rem] uppercase tracking-[0.2em] text-ink-subtle">Customers, investors &amp; orders</h2>
