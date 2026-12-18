@@ -291,7 +291,10 @@ export async function apiLogout(csrfToken: string | null): Promise<void> {
  * Fetches high-level pipeline volume metrics from GET /api/v1/admin/dashboard/overview.
  */
 export async function apiGetDashboardOverview(): Promise<AdminOverviewMetrics> {
-  const url = `${API_BASE_URL}/api/v1/admin/dashboard/overview`;
+  const url =
+    process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true"
+      ? "/api/admin/overview"
+      : `${API_BASE_URL}/api/v1/admin/dashboard/overview`;
   const res = await fetch(url, {
     method: "GET",
     headers: {
@@ -308,7 +311,10 @@ export async function apiGetDashboardOverview(): Promise<AdminOverviewMetrics> {
  * Overview is strictly read-only and limited to 5 records.
  */
 export async function apiGetRecentEnquiries(limit: number = 5): Promise<EnquiryListItem[]> {
-  const url = `${API_BASE_URL}/api/v1/admin/rfqs?limit=${limit}&sort_by=created_at&sort_order=desc`;
+  const url =
+    process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true"
+      ? `/api/admin/enquiries?limit=${limit}&sort_by=created_at&sort_order=desc`
+      : `${API_BASE_URL}/api/v1/admin/rfqs?limit=${limit}&sort_by=created_at&sort_order=desc`;
   const res = await fetch(url, {
     method: "GET",
     headers: {
@@ -316,15 +322,18 @@ export async function apiGetRecentEnquiries(limit: number = 5): Promise<EnquiryL
     },
     credentials: "include",
   });
-  const data = await handleResponse<EnquiryListEnvelope>(res);
-  return data.data.items;
+  const raw = await handleResponse<{ data: EnquiryListItem[] | { items: EnquiryListItem[] } }>(res);
+  return Array.isArray(raw.data) ? raw.data : raw.data.items;
 }
 
 /**
  * Fetches recent non-sensitive operational activity from GET /api/v1/admin/dashboard/activity.
  */
 export async function apiGetDashboardActivity(limit: number = 10): Promise<DashboardActivityItem[]> {
-  const url = `${API_BASE_URL}/api/v1/admin/dashboard/activity?limit=${limit}`;
+  const url =
+    process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true"
+      ? `/api/admin/audit?limit=${limit}`
+      : `${API_BASE_URL}/api/v1/admin/dashboard/activity?limit=${limit}`;
   const res = await fetch(url, {
     method: "GET",
     headers: {
@@ -353,7 +362,10 @@ export async function apiGetAuditLogs(
   }
 
   const query = searchParams.toString();
-  const url = `${API_BASE_URL}/api/v1/admin/audit-logs${query ? `?${query}` : ""}`;
+  const url =
+    process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true"
+      ? `/api/admin/audit${query ? `?${query}` : ""}`
+      : `${API_BASE_URL}/api/v1/admin/audit-logs${query ? `?${query}` : ""}`;
   const res = await fetch(url, {
     method: "GET",
     headers: {
@@ -362,8 +374,10 @@ export async function apiGetAuditLogs(
     credentials: "include",
     signal: options?.signal,
   });
-  const envelope = await handleResponse<AuditLogListEnvelope>(res);
-  return envelope.data;
+  const raw = await handleResponse<{ data: AuditLogListResponseData | AuditLogListResponseData["items"] }>(res);
+  return Array.isArray(raw.data)
+    ? ({ items: raw.data, total: raw.data.length, page: params.page ?? 1, limit: params.limit ?? 20, total_pages: 1 } as unknown as AuditLogListResponseData)
+    : raw.data;
 }
 
 /**
