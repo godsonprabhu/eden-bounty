@@ -421,7 +421,10 @@ export async function apiListEnquiries(
   }
 
   const queryString = searchParams.toString();
-  const url = `${API_BASE_URL}/api/v1/admin/rfqs${queryString ? `?${queryString}` : ""}`;
+  const url =
+    process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true"
+      ? `/api/admin/enquiries${queryString ? `?${queryString}` : ""}`
+      : `${API_BASE_URL}/api/v1/admin/rfqs${queryString ? `?${queryString}` : ""}`;
 
   const res = await fetch(url, {
     method: "GET",
@@ -432,8 +435,10 @@ export async function apiListEnquiries(
     signal: options?.signal,
   });
 
-  const data = await handleResponse<EnquiryListEnvelope>(res);
-  return data.data;
+  const raw = await handleResponse<{ data: EnquiryListResponseData | EnquiryListResponseData["items"] }>(res);
+  return Array.isArray(raw.data)
+    ? ({ items: raw.data, total: raw.data.length, page: 1, limit: 20, total_pages: 1 } as unknown as EnquiryListResponseData)
+    : raw.data;
 }
 
 /**
@@ -466,8 +471,10 @@ export async function apiSearchEnquiries(
     signal: options?.signal,
   });
 
-  const data = await handleResponse<EnquiryListEnvelope>(res);
-  return data.data;
+  const raw = await handleResponse<{ data: EnquiryListResponseData | EnquiryListResponseData["items"] }>(res);
+  return Array.isArray(raw.data)
+    ? ({ items: raw.data, total: raw.data.length, page: 1, limit: 20, total_pages: 1 } as unknown as EnquiryListResponseData)
+    : raw.data;
 }
 
 /**
@@ -492,7 +499,10 @@ export async function apiGetAdministrators(): Promise<AdminAssigneeSummary[]> {
  * Network metadata (source_ip, client_user_agent) is scrubbed.
  */
 export async function apiGetEnquiryDetail(id: string): Promise<EnquiryDetailResponseData> {
-  const url = `${API_BASE_URL}/api/v1/admin/rfqs/${encodeURIComponent(id)}`;
+  const url =
+    process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true"
+      ? `/api/admin/enquiries/${encodeURIComponent(id)}`
+      : `${API_BASE_URL}/api/v1/admin/rfqs/${encodeURIComponent(id)}`;
   const res = await fetch(url, {
     method: "GET",
     headers: {
@@ -573,7 +583,10 @@ export async function apiUpdateEnquiryStatus(
     throw new AdminApiError(403, "CSRF security token is missing or expired. Please refresh the page.");
   }
 
-  const url = `${API_BASE_URL}/api/v1/admin/rfqs/${encodeURIComponent(id)}/status`;
+  const url =
+    process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true"
+      ? `/api/admin/enquiries/${encodeURIComponent(id)}`
+      : `${API_BASE_URL}/api/v1/admin/rfqs/${encodeURIComponent(id)}/status`;
   const res = await fetch(url, {
     method: "PATCH",
     headers: {
@@ -642,6 +655,20 @@ export async function apiChangeAdminPassword(
   payload: AdminChangePasswordPayload,
   csrfToken: string | null
 ): Promise<{ success: boolean; message: string }> {
+  if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true") {
+    const { createSupabaseBrowserClient } = await import("@/lib/supabase/client");
+    const supabase = createSupabaseBrowserClient();
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData.session) {
+      throw new AdminApiError(401, "Authentication required.");
+    }
+    const { error } = await supabase.auth.updateUser({ password: payload.new_password });
+    if (error) {
+      throw new AdminApiError(400, error.message || "Unable to update password.");
+    }
+    return { success: true, message: "Password updated successfully." };
+  }
+
   if (!csrfToken) {
     throw new AdminApiError(403, "CSRF security token is missing or expired. Please refresh the page.");
   }
@@ -666,7 +693,10 @@ export async function apiChangeAdminPassword(
  * Endpoint: GET /api/v1/admin/administrators?include_inactive={boolean}
  */
 export async function apiListAllAdministrators(includeInactive: boolean = false): Promise<AdminAssigneeSummary[]> {
-  const url = `${API_BASE_URL}/api/v1/admin/administrators?include_inactive=${includeInactive}`;
+  const url =
+    process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true"
+      ? `/api/admin/administrators?include_inactive=${includeInactive}`
+      : `${API_BASE_URL}/api/v1/admin/administrators?include_inactive=${includeInactive}`;
   const res = await fetch(url, {
     method: "GET",
     headers: {

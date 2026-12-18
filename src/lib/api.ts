@@ -76,6 +76,9 @@ export function apiUrl(path: string): string {
       return `${API_BASE_URL}${mapped}${qs}`;
     }
   }
+  if (path.startsWith("/api/")) {
+    return `${API_BASE_URL}${path}`;
+  }
   return `${API_BASE_URL}/api/v1${path}`;
 }
 

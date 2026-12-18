@@ -10,7 +10,11 @@ import { ORDER_STATUSES, type AdminOrderSummary } from "@/types/portal";
 export default function AdminOrdersPage() {
   const [status, setStatus] = useState("");
   const [open, setOpen] = useState(false);
-  const orders = useResource<AdminOrderSummary[]>(`/admin/orders${status ? `?status=${status}` : ""}`);
+  const orders = useResource<AdminOrderSummary[]>(
+    process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true"
+      ? `/api/admin/orders${status ? `?status=${status}` : ""}`
+      : `/admin/orders${status ? `?status=${status}` : ""}`
+  );
 
   return (
     <div className="space-y-6">

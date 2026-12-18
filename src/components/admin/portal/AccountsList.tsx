@@ -33,9 +33,10 @@ export function AccountsList({ role }: { role: PortalRole }) {
   const [query, setQuery] = useState("");
   const [showArchived, setShowArchived] = useState(false);
   const allowed = role === "CUSTOMER" || isSuperAdmin;
+  const prefix = process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true" ? "/api" : "";
   const users = useResource<PortalUserAdmin[]>(
     allowed
-      ? `/admin/portal-users?role=${role}${query ? `&search=${encodeURIComponent(query)}` : ""}${showArchived ? "&include_archived=true" : ""}`
+      ? `${prefix}/admin/portal-users?role=${role}${query ? `&search=${encodeURIComponent(query)}` : ""}${showArchived ? "&include_archived=true" : ""}`
       : null
   );
 
