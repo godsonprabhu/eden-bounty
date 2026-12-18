@@ -5,7 +5,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 const TABLE_MAP: Record<string, string> = {
   "investor-content": "investor_content",
   services: "services",
-  "company/profile": "company_profile",
+  "company/profile": "company_settings",
   "company/directors": "directors",
   "investor-comments": "investor_comments",
   investors: "portal_users",

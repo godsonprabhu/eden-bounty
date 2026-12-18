@@ -310,6 +310,8 @@ export const config = {
   matcher: [
     // API calls pass through the origin-normalizing proxy; static assets and public files do not.
     "/api/v1/:path*",
+    "/api/admin/:path*",
+    "/api/portal/:path*",
     "/((?!api/|_next/static|_next/image|favicon\\.ico|.*\\.(?:svg|png|jpe?g|webp|avif|gif|ico|txt|xml|webmanifest|woff2?|ttf|map)$).*)",
   ],
 };
