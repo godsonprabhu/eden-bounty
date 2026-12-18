@@ -45,6 +45,12 @@ from decimal import Decimal
 from unittest.mock import patch
 
 import pytest
+from fastapi import HTTPException, Request, status
+from httpx import AsyncClient
+from pydantic import ValidationError
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.core.config import (
     Settings,
     settings,
@@ -60,11 +66,6 @@ from app.core.rate_limit import (
 from app.db.seeds import seed_divisions
 from app.main import app, lifespan
 from app.models.enquiry import Enquiry
-from fastapi import HTTPException, Request, status
-from httpx import AsyncClient
-from pydantic import ValidationError
-from sqlalchemy import delete, select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 # Divisions offered publicly after client service catalogue correction.
 # Exactly six services are exposed to the public catalogue.
@@ -2683,8 +2684,9 @@ def _make_rfq_request(
     test_ip: str, email: str = "cancel@test.com", company: str = "Cancel Corp"
 ):
     """Helper to construct an RFQ Request and EnquiryCreateRequest for endpoint testing."""
-    from app.schemas.public import EnquiryCreateRequest
     from starlette.requests import Request
+
+    from app.schemas.public import EnquiryCreateRequest
 
     payload = EnquiryCreateRequest(
         division_id="mineral-water",
@@ -3032,9 +3034,10 @@ async def test_92_cleanup_paths_for_exceptions_cancellations_and_disconnects(
     db_session: AsyncSession,
 ):
     """92 (8). Verification of cleanup across ordinary exceptions, CancelledError, and client disconnects."""
+    from starlette.requests import Request
+
     from app.api.v1.endpoints.public import submit_rfq_enquiry
     from app.schemas.public import EnquiryCreateRequest
-    from starlette.requests import Request
 
     test_ip = "198.51.100.98"
     async with public_rate_limiter._lock:
@@ -3287,8 +3290,9 @@ async def test_97_connection_loss_or_exception_after_database_may_have_committed
     db_session: AsyncSession,
 ):
     """97. Connection error raised on commit but reconciliation proves row committed: quota committed."""
-    from app.api.v1.endpoints.public import submit_rfq_enquiry
     from sqlalchemy.exc import OperationalError
+
+    from app.api.v1.endpoints.public import submit_rfq_enquiry
 
     test_ip = "198.51.100.103"
     async with public_rate_limiter._lock:
@@ -3325,8 +3329,9 @@ async def test_97_connection_loss_or_exception_after_database_may_have_committed
 @pytest.mark.asyncio
 async def test_98_confirmed_rollback_releases_reservation(db_session: AsyncSession):
     """98. Exception on commit where reconciliation proves row was NOT persisted: reservation released."""
-    from app.api.v1.endpoints.public import submit_rfq_enquiry
     from sqlalchemy.exc import OperationalError
+
+    from app.api.v1.endpoints.public import submit_rfq_enquiry
 
     test_ip = "198.51.100.104"
     async with public_rate_limiter._lock:
@@ -3372,8 +3377,9 @@ async def test_99_ambiguous_outcome_does_not_incorrectly_release_quota(
     db_session: AsyncSession,
 ):
     """99. Ambiguous outcome (commit fails & DB unreachable) does NOT release quota; holds PENDING."""
-    from app.api.v1.endpoints.public import submit_rfq_enquiry
     from sqlalchemy.exc import OperationalError
+
+    from app.api.v1.endpoints.public import submit_rfq_enquiry
 
     test_ip = "198.51.100.105"
     async with public_rate_limiter._lock:
@@ -3597,8 +3603,9 @@ async def test_104_missing_row_while_transaction_may_still_commit_does_not_relea
     db_session: AsyncSession,
 ):
     """104 (1). Missing row while original transaction may still commit does NOT release quota."""
-    from app.api.v1.endpoints.public import submit_rfq_enquiry
     from sqlalchemy.exc import OperationalError
+
+    from app.api.v1.endpoints.public import submit_rfq_enquiry
 
     test_ip = "198.51.100.110"
     async with public_rate_limiter._lock:
@@ -3645,8 +3652,9 @@ async def test_105_confirmed_transaction_termination_without_commit_permits_rele
     db_session: AsyncSession,
 ):
     """105 (2). Confirmed transaction termination without commit permits release."""
-    from app.api.v1.endpoints.public import submit_rfq_enquiry
     from sqlalchemy.exc import OperationalError
+
+    from app.api.v1.endpoints.public import submit_rfq_enquiry
 
     test_ip = "198.51.100.111"
     async with public_rate_limiter._lock:
@@ -3691,8 +3699,9 @@ async def test_106_confirmed_committed_row_consumes_quota_exactly_once(
     db_session: AsyncSession,
 ):
     """106 (3). Confirmed committed row consumes quota exactly once."""
-    from app.api.v1.endpoints.public import submit_rfq_enquiry
     from sqlalchemy.exc import OperationalError
+
+    from app.api.v1.endpoints.public import submit_rfq_enquiry
 
     test_ip = "198.51.100.112"
     async with public_rate_limiter._lock:
@@ -3733,8 +3742,9 @@ async def test_107_database_outage_retains_reservation(
     db_session: AsyncSession,
 ):
     """107 (4). Database outage retains reservation in PENDING to protect admission ceiling."""
-    from app.api.v1.endpoints.public import submit_rfq_enquiry
     from sqlalchemy.exc import OperationalError
+
+    from app.api.v1.endpoints.public import submit_rfq_enquiry
 
     test_ip = "198.51.100.113"
     async with public_rate_limiter._lock:
@@ -3973,8 +3983,9 @@ async def test_111_no_resolved_operation_leaves_abandoned_pending_record(
     db_session: AsyncSession,
 ):
     """111 (8). No resolved operation leaves an abandoned PENDING record."""
-    from app.api.v1.endpoints.public import submit_rfq_enquiry
     from sqlalchemy.exc import OperationalError
+
+    from app.api.v1.endpoints.public import submit_rfq_enquiry
 
     test_ip = "198.51.100.117"
     async with public_rate_limiter._lock:
@@ -4022,8 +4033,9 @@ async def test_112_full_parity_between_database_persistence_and_authoritative_re
     db_session: AsyncSession,
 ):
     """112. Full parity assertion between database persistence and authoritative reservation state."""
-    from app.api.v1.endpoints.public import submit_rfq_enquiry
     from sqlalchemy.exc import OperationalError
+
+    from app.api.v1.endpoints.public import submit_rfq_enquiry
 
     test_ip = "198.51.100.118"
     async with public_rate_limiter._lock:
@@ -4120,8 +4132,9 @@ async def test_113_generic_runtime_error_does_not_release(db_session: AsyncSessi
 @pytest.mark.asyncio
 async def test_114_operational_error_does_not_release(db_session: AsyncSession):
     """114. OperationalError (connection reset / lost ACK) does NOT release; holds PENDING."""
-    from app.api.v1.endpoints.public import submit_rfq_enquiry
     from sqlalchemy.exc import OperationalError
+
+    from app.api.v1.endpoints.public import submit_rfq_enquiry
 
     test_ip = "198.51.100.121"
     async with public_rate_limiter._lock:
@@ -4154,8 +4167,9 @@ async def test_114_operational_error_does_not_release(db_session: AsyncSession):
 @pytest.mark.asyncio
 async def test_115_unknown_driver_exception_does_not_release(db_session: AsyncSession):
     """115. Unknown driver exceptions without valid SQLSTATE do NOT release; holds PENDING."""
-    from app.api.v1.endpoints.public import submit_rfq_enquiry
     from sqlalchemy.exc import DBAPIError
+
+    from app.api.v1.endpoints.public import submit_rfq_enquiry
 
     test_ip = "198.51.100.122"
     async with public_rate_limiter._lock:
@@ -4196,8 +4210,9 @@ async def test_116_verified_postgres_deadlock_abort_releases_when_terminated(
 ):
     """116. Verified PostgreSQL deadlock-abort (SQLSTATE 40P01) releases when transaction terminated."""
     import asyncpg.exceptions
-    from app.api.v1.endpoints.public import submit_rfq_enquiry
     from sqlalchemy.exc import OperationalError
+
+    from app.api.v1.endpoints.public import submit_rfq_enquiry
 
     test_ip = "198.51.100.123"
     async with public_rate_limiter._lock:
@@ -4242,8 +4257,9 @@ async def test_117_verified_postgres_serialization_abort_releases_when_terminate
 ):
     """117. Verified PostgreSQL serialization-abort (SQLSTATE 40001) releases when transaction terminated."""
     import asyncpg.exceptions
-    from app.api.v1.endpoints.public import submit_rfq_enquiry
     from sqlalchemy.exc import OperationalError
+
+    from app.api.v1.endpoints.public import submit_rfq_enquiry
 
     test_ip = "198.51.100.124"
     async with public_rate_limiter._lock:
@@ -4545,3 +4561,285 @@ async def test_121_recovery_trigger_on_incoming_rfq_submission(
     # Total submissions = 1 (recovered earlier) + 1 (new submission) = 2
     assert len(public_rate_limiter._submissions[test_ip]) == 2
     assert len(public_rate_limiter._pending_tokens_by_ip[test_ip]) == 0
+
+
+@pytest.mark.asyncio
+async def test_122_commit_integrity_error_idempotency_race_recovery(
+    db_session: AsyncSession,
+):
+    """122. IntegrityError on outer db.commit() during idempotency race recovers session cleanly."""
+    import asyncpg.exceptions
+    from sqlalchemy.exc import IntegrityError
+
+    from app.api.v1.endpoints.public import submit_rfq_enquiry
+    from app.models.division import Division
+    from app.models.enquiry import Enquiry
+
+    test_ip = "198.51.100.129"
+    async with public_rate_limiter._lock:
+        public_rate_limiter._reservations.pop(test_ip, None)
+        public_rate_limiter._submissions.pop(test_ip, None)
+        public_rate_limiter._pending_tokens_by_ip.pop(test_ip, None)
+
+    div = (
+        (await db_session.execute(select(Division).where(Division.is_active.is_(True))))
+        .scalars()
+        .first()
+    )
+    assert div is not None
+
+    idem_key = f"idem-commit-race-{uuid.uuid4()}"
+    req, payload = _make_rfq_request(test_ip, email="commit_race@corp.com")
+    payload.idempotency_key = idem_key
+
+    # Pre-insert the winning concurrent row in a separate connection/session-like commit
+    from app.api.v1.endpoints.public import compute_payload_hash
+
+    winning_ref = f"EB-RFQ-20261203-{uuid.uuid4().hex[:16].upper()}"
+    winning_enquiry = Enquiry(
+        reference_number=winning_ref,
+        full_name=payload.full_name,
+        company_name=payload.company_name,
+        business_email=str(payload.business_email).strip().lower(),
+        contact_number=payload.contact_number,
+        country=payload.country,
+        initial_division_id=div.id,
+        current_division_id=div.id,
+        product_focus=payload.product_focus,
+        idempotency_key=idem_key,
+        request_payload_hash=compute_payload_hash(payload),
+        status="NEW",
+        source_ip=test_ip,
+    )
+
+    # Simulate: initial idempotency pre-check returns None (race window), flush succeeds,
+    # then outer db.commit() raises IntegrityError inside SQLAlchemy's commit() lifecycle.
+    real_execute = db_session.execute
+    commit_failed_once = False
+    winning_inserted = False
+
+    async def raced_execute(stmt, *args, **kwargs):
+        nonlocal winning_inserted
+        if commit_failed_once and not winning_inserted and "idempotency_key" in str(stmt):
+            winning_inserted = True
+            # Persist winning row on a separate session after commit failed & rolled back
+            from sqlalchemy.ext.asyncio import AsyncSession as _AS
+            from sqlalchemy.ext.asyncio import async_sessionmaker
+
+            maker = async_sessionmaker(bind=db_session.bind, class_=_AS, expire_on_commit=False)
+            async with maker() as other:
+                other.add(winning_enquiry)
+                await other.commit()
+        return await real_execute(stmt, *args, **kwargs)
+
+    from sqlalchemy.engine.base import RootTransaction
+
+    real_root_commit = RootTransaction.commit
+
+    def fail_root_commit(self):
+        nonlocal commit_failed_once
+        if not commit_failed_once:
+            commit_failed_once = True
+            orig = asyncpg.exceptions.UniqueViolationError(
+                'duplicate key value violates unique constraint "ix_enquiries_idempotency_key"'
+            )
+            raise IntegrityError("COMMIT", {}, orig)
+        return real_root_commit(self)
+
+    with (
+        patch.object(db_session, "execute", side_effect=raced_execute),
+        patch.object(RootTransaction, "commit", fail_root_commit),
+    ):
+        envelope = await submit_rfq_enquiry(req, payload, db_session)
+
+    assert commit_failed_once is True
+    assert winning_inserted is True
+    assert envelope.success is True
+    assert envelope.data.reference_number == winning_ref
+    assert len(public_rate_limiter._pending_tokens_by_ip[test_ip]) == 0
+
+
+@pytest.mark.asyncio
+async def test_123_commit_integrity_error_reference_collision_retry(
+    db_session: AsyncSession,
+):
+    """123. IntegrityError on outer db.commit() for reference_number collision safely retries on same session."""
+    import asyncpg.exceptions
+    from sqlalchemy import func
+    from sqlalchemy.engine.base import RootTransaction
+    from sqlalchemy.exc import IntegrityError
+
+    from app.api.v1.endpoints.public import submit_rfq_enquiry
+
+    test_ip = "198.51.100.130"
+    async with public_rate_limiter._lock:
+        public_rate_limiter._reservations.pop(test_ip, None)
+        public_rate_limiter._submissions.pop(test_ip, None)
+        public_rate_limiter._pending_tokens_by_ip.pop(test_ip, None)
+
+    req, payload = _make_rfq_request(test_ip, email="commit_ref_retry@corp.com")
+    attempts = 0
+    real_root_commit = RootTransaction.commit
+
+    def fail_first_root_commit(self):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            orig = asyncpg.exceptions.UniqueViolationError(
+                'duplicate key value violates unique constraint "ix_enquiries_reference_number"'
+            )
+            raise IntegrityError("COMMIT", {}, orig)
+        return real_root_commit(self)
+
+    with patch.object(RootTransaction, "commit", fail_first_root_commit):
+        envelope = await submit_rfq_enquiry(req, payload, db_session)
+
+    assert envelope.success is True
+    assert attempts >= 2
+    assert len(public_rate_limiter._submissions[test_ip]) == 1
+    assert len(public_rate_limiter._pending_tokens_by_ip[test_ip]) == 0
+
+    row_count = (
+        await db_session.execute(
+            select(func.count())
+            .select_from(Enquiry)
+            .where(Enquiry.business_email == "commit_ref_retry@corp.com")
+        )
+    ).scalar_one()
+    assert row_count == 1
+
+
+@pytest.mark.asyncio
+async def test_124_flush_integrity_error_idempotency_race_and_ref_retry(
+    db_session: AsyncSession,
+):
+    """124. Real DB IntegrityError during db.flush() inside begin_nested() recovers idempotency race and retries ref collision."""
+    from sqlalchemy.ext.asyncio import AsyncSession as _AS
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.api.v1.endpoints.public import compute_payload_hash, submit_rfq_enquiry
+    from app.models.division import Division
+
+    div = (
+        (await db_session.execute(select(Division).where(Division.is_active.is_(True))))
+        .scalars()
+        .first()
+    )
+    assert div is not None
+
+    # Part A: Real PostgreSQL unique violation at db.flush() for idempotency_key race
+    test_ip_a = "198.51.100.131"
+    async with public_rate_limiter._lock:
+        public_rate_limiter._reservations.pop(test_ip_a, None)
+        public_rate_limiter._submissions.pop(test_ip_a, None)
+        public_rate_limiter._pending_tokens_by_ip.pop(test_ip_a, None)
+
+    idem_key = f"idem-flush-race-{uuid.uuid4()}"
+    req_a, payload_a = _make_rfq_request(test_ip_a, email="flush_race@corp.com")
+    payload_a.idempotency_key = idem_key
+    winning_ref = f"EB-RFQ-20261203-{uuid.uuid4().hex[:16].upper()}"
+    winning_enquiry = Enquiry(
+        reference_number=winning_ref,
+        full_name=payload_a.full_name,
+        company_name=payload_a.company_name,
+        business_email=str(payload_a.business_email).strip().lower(),
+        contact_number=payload_a.contact_number,
+        country=payload_a.country,
+        initial_division_id=div.id,
+        current_division_id=div.id,
+        product_focus=payload_a.product_focus,
+        idempotency_key=idem_key,
+        request_payload_hash=compute_payload_hash(payload_a),
+        status="NEW",
+        source_ip=test_ip_a,
+    )
+
+    real_execute = db_session.execute
+    precheck_done = False
+
+    async def insert_after_precheck(stmt, *args, **kwargs):
+        nonlocal precheck_done
+        res = await real_execute(stmt, *args, **kwargs)
+        if not precheck_done and "idempotency_key" in str(stmt):
+            precheck_done = True
+            maker = async_sessionmaker(bind=db_session.bind, class_=_AS, expire_on_commit=False)
+            async with maker() as other:
+                other.add(winning_enquiry)
+                await other.commit()
+        return res
+
+    with patch.object(db_session, "execute", side_effect=insert_after_precheck):
+        envelope_a = await submit_rfq_enquiry(req_a, payload_a, db_session)
+
+    assert envelope_a.success is True
+    assert envelope_a.data.reference_number == winning_ref
+    assert len(public_rate_limiter._pending_tokens_by_ip[test_ip_a]) == 0
+
+    # Part B: Real PostgreSQL unique violation at db.flush() for reference_number collision, then retry succeeds
+    test_ip_b = "198.51.100.132"
+    async with public_rate_limiter._lock:
+        public_rate_limiter._reservations.pop(test_ip_b, None)
+        public_rate_limiter._submissions.pop(test_ip_b, None)
+        public_rate_limiter._pending_tokens_by_ip.pop(test_ip_b, None)
+
+    req_b, payload_b = _make_rfq_request(test_ip_b, email="flush_ref_retry@corp.com")
+    fresh_ref = f"EB-RFQ-20261203-{uuid.uuid4().hex[:16].upper()}"
+
+    with patch(
+        "app.api.v1.endpoints.public.generate_cryptographic_reference",
+        side_effect=[winning_ref, fresh_ref],
+    ):
+        envelope_b = await submit_rfq_enquiry(req_b, payload_b, db_session)
+
+    assert envelope_b.success is True
+    assert envelope_b.data.reference_number == fresh_ref
+    assert len(public_rate_limiter._submissions[test_ip_b]) == 1
+    assert len(public_rate_limiter._pending_tokens_by_ip[test_ip_b]) == 0
+
+
+@pytest.mark.asyncio
+async def test_125_commit_integrity_error_ref_exhaustion_with_unavailable_reconciliation(
+    db_session: AsyncSession,
+):
+    """125. Outer commit IntegrityError + unavailable reconciliation holds reservation PENDING on retry exhaustion."""
+    import asyncpg.exceptions
+    from fastapi import HTTPException
+    from sqlalchemy.engine.base import RootTransaction
+    from sqlalchemy.exc import IntegrityError
+
+    from app.api.v1.endpoints.public import submit_rfq_enquiry
+    from app.core.rate_limit import ReservationStatus
+
+    test_ip = "198.51.100.133"
+    async with public_rate_limiter._lock:
+        public_rate_limiter._reservations.pop(test_ip, None)
+        public_rate_limiter._submissions.pop(test_ip, None)
+        public_rate_limiter._pending_tokens_by_ip.pop(test_ip, None)
+
+    req, payload = _make_rfq_request(test_ip, email="commit_ref_ambiguous@corp.com")
+
+    def always_fail_root_commit(self):
+        orig = asyncpg.exceptions.UniqueViolationError(
+            'duplicate key value violates unique constraint "ix_enquiries_reference_number"'
+        )
+        orig.sqlstate = "23505"
+        raise IntegrityError("COMMIT", {}, orig)
+
+    async def unavailable_reconcile(*args, **kwargs):
+        return None
+
+    with (
+        patch.object(RootTransaction, "commit", always_fail_root_commit),
+        patch(
+            "app.api.v1.endpoints.public._reconcile_enquiry_persistence",
+            side_effect=unavailable_reconcile,
+        ),
+        pytest.raises(HTTPException) as exc_info,
+    ):
+        await submit_rfq_enquiry(req, payload, db_session)
+
+    assert exc_info.value.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
+    pending_tokens = public_rate_limiter._pending_tokens_by_ip[test_ip]
+    assert len(pending_tokens) == 1
+    token = next(iter(pending_tokens))
+    assert public_rate_limiter._reservation_records[token].status == ReservationStatus.PENDING

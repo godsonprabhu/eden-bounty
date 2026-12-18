@@ -16,7 +16,6 @@ import {
   Lock,
   Mail,
   RotateCcw,
-  ShieldAlert,
 } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { AuthAlert, AuthCard, authButtonCls, authInputCls, authLabelCls } from "@/components/site/AuthCard";

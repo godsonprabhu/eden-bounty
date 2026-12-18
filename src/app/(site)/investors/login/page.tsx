@@ -55,6 +55,7 @@ export default function InvestorLoginPage() {
       else if (err instanceof ApiError && err.status === 403) setError(err.detail || "Please verify your email address before signing in.");
       else if (err instanceof ApiError && err.status === 422) setError("Please enter a valid email address.");
       else setError(err instanceof ApiError ? err.detail : "Unable to sign in. Please try again.");
+    } finally {
       setBusy(false);
     }
   };
@@ -169,6 +170,17 @@ export default function InvestorLoginPage() {
             <div className="mt-8 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-line pt-6 text-xs text-ink-subtle">
               <Link href="/" className="inline-flex min-h-11 items-center gap-2 font-mono uppercase tracking-[0.18em] hover:text-brand">
                 <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Main website
+              </Link>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-4 text-[11px] text-ink-subtle">
+              <Link href="/privacy-policy" className="hover:text-brand underline underline-offset-2">
+                Privacy Policy
+              </Link>
+              <Link href="/investor-terms" className="hover:text-brand underline underline-offset-2">
+                Investor Terms
+              </Link>
+              <Link href="/terms" className="hover:text-brand underline underline-offset-2">
+                Terms &amp; Conditions
               </Link>
             </div>
           </div>

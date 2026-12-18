@@ -25,6 +25,11 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
+from fastapi import status
+from httpx import AsyncClient
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.core.config import settings
 from app.core.security import hash_password
 from app.db.seeds import seed_divisions, seed_roles
@@ -36,10 +41,6 @@ from app.models.enquiry import (
     EnquiryNote,
     EnquiryStatusHistory,
 )
-from fastapi import status
-from httpx import AsyncClient
-from sqlalchemy import delete, select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 
 @pytest.fixture(autouse=True)
@@ -983,3 +984,47 @@ async def test_18_atomic_transaction_and_audit_consistency(
     audit_entries = (await db_session.execute(stmt_a)).scalars().all()
     assert len(audit_entries) == 1
     assert audit_entries[0].new_state["status"] == "IN_COMMUNICATION"
+
+
+@pytest.mark.asyncio
+async def test_19_administrators_directory_is_read_only_cli_provisioning_enforced(
+    db_session: AsyncSession,
+    async_client: AsyncClient,
+):
+    """19. Administrator directory is strictly read-only: POST returns 405, PATCH returns 404, GET returns 200."""
+    super_admin = await create_admin_user(db_session, "super_ro@edenbounty.org", role="SUPER_ADMIN")
+    cookie, csrf_token, _ = await login_admin(async_client, "super_ro@edenbounty.org")
+
+    headers = {
+        "Origin": "http://localhost:3000",
+        "X-CSRF-Token": csrf_token,
+    }
+    cookies = {settings.SESSION_COOKIE_NAME: cookie}
+
+    # GET directory continues working
+    get_res = await async_client.get("/api/v1/admin/administrators", cookies=cookies)
+    assert get_res.status_code == status.HTTP_200_OK
+    assert get_res.json()["success"] is True
+
+    # POST /administrators is disallowed (405 Method Not Allowed)
+    post_res = await async_client.post(
+        "/api/v1/admin/administrators",
+        json={
+            "email": "new_web_admin@edenbounty.org",
+            "first_name": "Web",
+            "last_name": "Admin",
+            "role": "OPERATIONS_ADMIN",
+        },
+        cookies=cookies,
+        headers=headers,
+    )
+    assert post_res.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
+
+    # PATCH /administrators/{admin_id} is removed (404 Not Found)
+    patch_res = await async_client.patch(
+        f"/api/v1/admin/administrators/{super_admin.id}",
+        json={"is_active": False},
+        cookies=cookies,
+        headers=headers,
+    )
+    assert patch_res.status_code == status.HTTP_404_NOT_FOUND

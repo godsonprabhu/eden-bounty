@@ -199,3 +199,77 @@ async def test_manual_fallback_unchanged_when_smtp_disabled(db_session, async_cl
     assert (inv["delivery"], inv["delivery_status"]) == ("MANUAL", "SHOWN_ONCE")
     assert inv["link"].startswith(f"{settings.PUBLIC_SITE_URL}/reset-password#token=")
     assert await audit(db_session, "_LINK_EMAIL_SENT") == [] and await audit(db_session, "_LINK_EMAIL_FAILED") == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role", ["CUSTOMER", "INVESTOR"])
+async def test_admin_reset_link_email_delivery_single_use_and_expiry(db_session, async_client, smtp, role):
+    from datetime import UTC, datetime, timedelta
+    from app.models.portal import PortalSession, PortalUser
+
+    admin = await admin_session(db_session, async_client)
+    email = f"admin-reset-{role.lower()}@example.com"
+    created = await async_client.post(
+        "/api/v1/admin/portal-users",
+        json={"role": role, "email": email, "full_name": f"Reset {role.title()}"},
+        cookies=admin.cookies,
+        headers=admin.headers,
+    )
+    assert created.status_code == 201, created.text
+    user_id = created.json()["data"]["id"]
+    invite_token = smtp.last_token()
+    assert (await redeem(async_client, invite_token, PASSWORD)).status_code == 200
+
+    # Create an active session for the user to verify reset revokes it
+    user_row = (await db_session.execute(select(PortalUser).where(PortalUser.email == email))).scalar_one()
+    uid = user_row.id
+    db_session.add(
+        PortalSession(
+            id=f"sess-{role.lower()}-123",
+            portal_user_id=uid,
+            role=role,
+            csrf_token="csrf-tok",
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        )
+    )
+    await db_session.commit()
+
+    # 1. Admin issues password reset link -> EMAIL / SENT
+    smtp.ok = True
+    issued = await post(async_client, f"/admin/portal-users/{user_id}/password-link", admin)
+    assert issued.status_code == 200
+    body = issued.json()["data"]
+    assert (body["purpose"], body["delivery"], body["delivery_status"], body["link"]) == ("RESET", "EMAIL", "SENT", None)
+    assert smtp.sent[-1][0] == email
+    reset_token = smtp.last_token()
+    assert reset_token not in issued.text
+
+    # 2. Redeem once -> succeeds and revokes sessions; second use -> 400
+    assert (await redeem(async_client, reset_token, NEW_PASSWORD)).status_code == 200
+    assert (await redeem(async_client, reset_token, "AnotherPass-2026!")).status_code == 400
+    db_session.expire_all()
+    assert (await db_session.execute(select(PortalSession).where(PortalSession.portal_user_id == uid))).scalars().all() == []
+
+    # 3. Expired link is refused
+    issued2 = await post(async_client, f"/admin/portal-users/{user_id}/password-link", admin)
+    assert issued2.status_code == 200
+    expired_token = smtp.last_token()
+    tok_row = (
+        await db_session.execute(
+            select(PortalAuthToken)
+            .where(PortalAuthToken.portal_user_id == uid, PortalAuthToken.used_at.is_(None), PortalAuthToken.revoked_at.is_(None))
+        )
+    ).scalar_one()
+    tok_row.expires_at = datetime.now(UTC) - timedelta(minutes=1)
+    await db_session.commit()
+    assert (await redeem(async_client, expired_token, "ExpiredPass-2026!")).status_code == 400
+
+    # 4. Failed SMTP delivery revokes token and reports FAILED
+    smtp.ok = False
+    failed = await post(async_client, f"/admin/portal-users/{user_id}/password-link", admin)
+    assert failed.status_code == 200
+    fbody = failed.json()["data"]
+    assert (fbody["purpose"], fbody["delivery"], fbody["delivery_status"], fbody["link"]) == ("RESET", "EMAIL", "FAILED", None)
+    assert (await redeem(async_client, smtp.last_token(), "ShouldFail-2026!")).status_code == 400
+    failed_audits = await audit(db_session, f"{role}_LINK_EMAIL_FAILED")
+    assert len(failed_audits) >= 1 and failed_audits[-1].new_state == {"purpose": "RESET", "link_revoked": True}

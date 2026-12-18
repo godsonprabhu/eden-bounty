@@ -163,6 +163,12 @@ async def login(
             )
         await login_failure_throttle.record_success(request, normalized_email)
         portal_csrf_token = await create_portal_session(db, portal_user, request, response)
+        t_end = time.perf_counter()
+        response.headers["Server-Timing"] = (
+            f"db;dur={(t_db1 - t_db0) * 1000 + outcome.db_ms:.1f}, "
+            f"argon2;dur={outcome.argon2_ms:.1f}, "
+            f"total;dur={(t_end - t_start) * 1000:.1f}"
+        )
         redirect_target = PORTAL_HOME.get(portal_user.role, "/account")
         return LoginResponseEnvelope(
             success=True,

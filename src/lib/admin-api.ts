@@ -37,11 +37,6 @@ import {
   LogoutResponse,
   MutationRequestOptions,
   AdminChangePasswordPayload,
-  AdminUserCreatePayload,
-  AdminUserUpdatePayload,
-  AdminUserCreatedResponse,
-  AdminUserCreatedEnvelope,
-  AdminUserDetailEnvelope,
 } from "@/types/admin";
 
 // Always use the same-origin Next.js rewrite so session cookies remain first-party.
@@ -119,21 +114,73 @@ export async function apiLogin(credentials: LoginCredentials): Promise<{
   accountType: "ADMIN" | "CUSTOMER" | "INVESTOR";
   redirectTo: string;
 }> {
-  const url = `${API_BASE_URL}/api/v1/auth/login`;
+  if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true") {
+    const res = await fetch("/api/auth/supabase/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        email: credentials.email.trim(),
+        password: credentials.password,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.user) {
+      throw new AdminApiError(res.status || 401, data?.error || "Invalid email or password.");
+    }
+    const role = (data.user.role as string) || "CUSTOMER";
+    const accountType: "ADMIN" | "CUSTOMER" | "INVESTOR" =
+      role === "ADMIN" || role === "SUPER_ADMIN"
+        ? "ADMIN"
+        : role === "INVESTOR"
+          ? "INVESTOR"
+          : "CUSTOMER";
+    return {
+      user: {
+        id: data.user.id,
+        email: data.user.email,
+        first_name: "",
+        last_name: "",
+        roles: [role],
+        must_change_password: false,
+      } as AdminUser,
+      csrfToken: "",
+      accountType,
+      redirectTo: data.redirectTo || "/account",
+    };
+  }
 
-  const res = await fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-    },
-    credentials: "include",
-    body: JSON.stringify({
-      email: credentials.email.trim(),
-      password: credentials.password,
-      remember_me: Boolean(credentials.rememberMe),
-    }),
-  });
+  const url = `${API_BASE_URL}/api/v1/auth/login`;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 25_000);
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      credentials: "include",
+      signal: controller.signal,
+      body: JSON.stringify({
+        email: credentials.email.trim(),
+        password: credentials.password,
+        remember_me: Boolean(credentials.rememberMe),
+      }),
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new AdminApiError(
+        408,
+        "Authentication request timed out. The server may be waking up—please try again."
+      );
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+  }
 
   const responseData = await handleResponse<LoginResponse>(res);
   const serverAccountType = responseData.data.account_type;
@@ -165,6 +212,28 @@ export async function apiGetMe(): Promise<{
   user: AdminUser;
   csrfToken: string;
 }> {
+  if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true") {
+    const res = await fetch("/api/auth/supabase/me", {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      credentials: "include",
+    });
+    if (!res.ok) throw new AdminApiError(res.status, "Not authenticated.");
+    const data = await res.json();
+    const role = (data?.user?.role as string) || "CUSTOMER";
+    return {
+      user: {
+        id: data.user.id,
+        email: data.user.email,
+        first_name: "",
+        last_name: "",
+        roles: [role],
+        must_change_password: false,
+      } as AdminUser,
+      csrfToken: "",
+    };
+  }
+
   const url = `${API_BASE_URL}/api/v1/auth/me`;
 
   const res = await fetch(url, {
@@ -188,6 +257,14 @@ export async function apiGetMe(): Promise<{
  * Requires the active in-memory CSRF token.
  */
 export async function apiLogout(csrfToken: string | null): Promise<void> {
+  if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true") {
+    await fetch("/api/auth/supabase/logout", {
+      method: "POST",
+      credentials: "include",
+    });
+    return;
+  }
+
   const url = `${API_BASE_URL}/api/v1/auth/logout`;
 
   const headers: Record<string, string> = {
@@ -585,62 +662,5 @@ export async function apiListAllAdministrators(includeInactive: boolean = false)
   });
   const data = await handleResponse<AdminAssigneesEnvelope>(res);
   return data.data;
-}
-
-/**
- * Creates a new administrator account (SUPER_ADMIN only).
- * Endpoint: POST /api/v1/admin/administrators
- */
-export async function apiCreateAdministrator(
-  payload: AdminUserCreatePayload,
-  csrfToken: string | null
-): Promise<AdminUserCreatedResponse> {
-  if (!csrfToken) {
-    throw new AdminApiError(403, "CSRF security token is missing or expired. Please refresh the page.");
-  }
-
-  const url = `${API_BASE_URL}/api/v1/admin/administrators`;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-      "X-CSRF-Token": csrfToken,
-    },
-    credentials: "include",
-    body: JSON.stringify(payload),
-  });
-
-  const envelope = await handleResponse<AdminUserCreatedEnvelope>(res);
-  return envelope.data;
-}
-
-/**
- * Updates administrator account details or activation status (SUPER_ADMIN only).
- * Endpoint: PATCH /api/v1/admin/administrators/{id}
- */
-export async function apiUpdateAdministrator(
-  id: string,
-  payload: AdminUserUpdatePayload,
-  csrfToken: string | null
-): Promise<AdminAssigneeSummary> {
-  if (!csrfToken) {
-    throw new AdminApiError(403, "CSRF security token is missing or expired. Please refresh the page.");
-  }
-
-  const url = `${API_BASE_URL}/api/v1/admin/administrators/${encodeURIComponent(id)}`;
-  const res = await fetch(url, {
-    method: "PATCH",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-      "X-CSRF-Token": csrfToken,
-    },
-    credentials: "include",
-    body: JSON.stringify(payload),
-  });
-
-  const envelope = await handleResponse<AdminUserDetailEnvelope>(res);
-  return envelope.data;
 }
 

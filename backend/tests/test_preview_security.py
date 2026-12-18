@@ -12,6 +12,11 @@ from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
+from fastapi import HTTPException
+from pydantic import ValidationError
+from starlette.datastructures import Headers
+from starlette.requests import Request
+
 from app.api.deps import validate_request_origin
 from app.core.config import Settings, settings
 from app.core.rate_limit import get_client_ip
@@ -19,10 +24,6 @@ from app.models.admin import AdminRole, AdminUser
 from app.models.portal import PORTAL_ROLE_CUSTOMER, PORTAL_ROLE_INVESTOR
 from app.schemas.auth import RegisterRequest, RegisterResponseData
 from app.schemas.portal import PortalUserPublic
-from fastapi import HTTPException
-from pydantic import ValidationError
-from starlette.datastructures import Headers
-from starlette.requests import Request
 
 # ==============================================================================
 # 1. Origin Validation & Cloudflare Preview Origin
@@ -240,8 +241,8 @@ def test_cf_connecting_ip_untrusted_without_cloudflare_peer(monkeypatch):
 # ==============================================================================
 
 
-def test_signup_accepts_customer_and_investor():
-    """Public registration schema accepts valid CUSTOMER and INVESTOR roles."""
+def test_signup_accepts_customer_and_rejects_investor():
+    """Public registration schema accepts CUSTOMER and rejects INVESTOR."""
     c = RegisterRequest(
         role="CUSTOMER",
         full_name="Valid Customer",
@@ -250,13 +251,13 @@ def test_signup_accepts_customer_and_investor():
     )
     assert c.role == "CUSTOMER"
 
-    inv = RegisterRequest(
-        role="INVESTOR",
-        full_name="Valid Investor",
-        email="investor@example.com",
-        password="StrongPassword123!@#",
-    )
-    assert inv.role == "INVESTOR"
+    with pytest.raises(ValidationError):
+        RegisterRequest(
+            role="INVESTOR",  # type: ignore[arg-type]
+            full_name="Unauthorized Investor",
+            email="investor@example.com",
+            password="StrongPassword123!@#",
+        )
 
 
 def test_signup_rejects_admin_role():

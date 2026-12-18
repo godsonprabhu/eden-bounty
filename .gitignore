@@ -67,7 +67,8 @@ next-env.d.ts
 backups/
 scratch/
 review-screenshots/
-reports/
+reports/*
+!reports/C13.3-final-corrective-report.md
 
 # confidential investor documents (never commit)
 private_storage/
@@ -85,3 +86,4 @@ backend/private_storage/
 
 # Local development tool configuration
 /.mcp.json
+.env*

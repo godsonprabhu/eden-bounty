@@ -1,0 +1,116 @@
+import crypto from "crypto";
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import {
+  checkPublicRateLimit,
+  generateReferenceNumber,
+  sendResendNotification,
+  stripHeaderInjection,
+} from "@/lib/public-intake";
+
+const RfqSchema = z.object({
+  full_name: z.string().trim().min(2).max(200),
+  company_name: z.string().trim().min(1).max(200),
+  business_email: z.string().trim().email().max(255),
+  contact_number: z.string().trim().min(3).max(50),
+  country: z.string().trim().min(2).max(100),
+  division_id: z.string().trim().min(1).max(100),
+  product_focus: z.string().trim().min(1).max(255),
+  quantity: z.coerce.number().positive(),
+  unit_of_measurement: z.string().trim().min(1).max(50),
+  specifications: z.string().trim().max(5000).optional().default(""),
+  additional_notes: z.string().trim().max(2000).optional(),
+  preferred_incoterm: z.string().trim().max(50).optional(),
+  target_destination_port: z.string().trim().max(200).optional(),
+  idempotency_key: z.string().trim().max(128).optional(),
+  website_url_hp: z.string().optional(),
+});
+
+export async function POST(request: Request) {
+  const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "127.0.0.1";
+  if (!checkPublicRateLimit(ip)) {
+    return NextResponse.json({ detail: "Too many requests. Please try again later." }, { status: 429 });
+  }
+
+  try {
+    const raw = await request.json();
+    const parsed = RfqSchema.safeParse(raw);
+    if (!parsed.success) {
+      return NextResponse.json({ detail: "Invalid enquiry payload." }, { status: 422 });
+    }
+
+    const d = parsed.data;
+    if (d.website_url_hp) {
+      return NextResponse.json({
+        success: true,
+        data: { reference_number: generateReferenceNumber("EB-RFQ"), status: "NEW", message: "Enquiry received." },
+      }, { status: 201 });
+    }
+
+    const admin = createSupabaseAdminClient();
+    const idempotencyKey = d.idempotency_key || crypto.randomUUID();
+
+    if (d.idempotency_key) {
+      const { data: existing } = await admin
+        .from("enquiries")
+        .select("reference_number, status")
+        .eq("idempotency_key", d.idempotency_key)
+        .maybeSingle();
+      if (existing) {
+        return NextResponse.json({
+          success: true,
+          data: {
+            reference_number: existing.reference_number,
+            status: existing.status,
+            message: `Enquiry received and registered successfully. Reference ${existing.reference_number}.`,
+          },
+        }, { status: 201 });
+      }
+    }
+
+    const refNum = generateReferenceNumber("EB-RFQ");
+    const { error } = await admin.from("enquiries").insert({
+      id: crypto.randomUUID(),
+      reference_number: refNum,
+      full_name: stripHeaderInjection(d.full_name),
+      company_name: stripHeaderInjection(d.company_name),
+      business_email: stripHeaderInjection(d.business_email).toLowerCase(),
+      contact_number: stripHeaderInjection(d.contact_number),
+      country: stripHeaderInjection(d.country),
+      initial_division_id: d.division_id,
+      current_division_id: d.division_id,
+      product_focus: stripHeaderInjection(d.product_focus),
+      quantity: d.quantity,
+      unit_of_measurement: stripHeaderInjection(d.unit_of_measurement),
+      specifications: d.specifications,
+      additional_notes: d.additional_notes ?? null,
+      preferred_incoterm: d.preferred_incoterm ?? null,
+      target_destination_port: d.target_destination_port ?? null,
+      status: "NEW",
+      source_ip: ip,
+      idempotency_key: idempotencyKey,
+    });
+
+    if (error) {
+      return NextResponse.json({ detail: "Unable to register enquiry." }, { status: 400 });
+    }
+
+    await sendResendNotification(
+      "info@edenbounty.org",
+      `New RFQ Enquiry: ${refNum}`,
+      `Reference: ${refNum}\nCompany: ${d.company_name}\nProduct: ${d.product_focus}`
+    );
+
+    return NextResponse.json({
+      success: true,
+      data: {
+        reference_number: refNum,
+        status: "NEW",
+        message: `Enquiry received and registered successfully. Reference ${refNum}.`,
+      },
+    }, { status: 201 });
+  } catch {
+    return NextResponse.json({ detail: "Unable to process enquiry." }, { status: 500 });
+  }
+}

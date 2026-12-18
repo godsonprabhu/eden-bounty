@@ -177,13 +177,27 @@ export function AccountDetail({ role, id }: { role: PortalRole; id: string }) {
                 confirmLabel={u.invitation_pending ? "Issue invitation" : "Issue reset link"}
                 busy={busy}
                 onClose={() => setLinkOpen(false)}
-                onConfirm={() =>
-                  void run(
-                    async () => setIssued(await send<PasswordLink>(`/admin/portal-users/${u.id}/password-link`, "POST")),
-                    u.invitation_pending ? "Invitation issued." : "Reset link issued.",
-                    () => setLinkOpen(false)
-                  )
-                }
+                onConfirm={() => {
+                  setError(null);
+                  setBusy(true);
+                  void send<PasswordLink>(`/admin/portal-users/${u.id}/password-link`, "POST")
+                    .then((res) => {
+                      setIssued(res);
+                      setLinkOpen(false);
+                      if (res.delivery === "EMAIL" && res.delivery_status === "FAILED") {
+                        toast.error(
+                          u.invitation_pending
+                            ? "Invitation email could not be sent. The link was cancelled."
+                            : "Password reset email could not be sent. The link was cancelled."
+                        );
+                      } else {
+                        toast.success(u.invitation_pending ? "Invitation issued." : "Reset link issued.");
+                      }
+                      account.reload();
+                    })
+                    .catch((err) => setError(errorText(err)))
+                    .finally(() => setBusy(false));
+                }}
               />
               <PasswordLinkDialog
                 result={issued}

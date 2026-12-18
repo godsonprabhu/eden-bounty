@@ -164,7 +164,7 @@ test("admin archives and restores an investor with financial history, blocks uns
   // 3. Archive Investor A -> succeeds, preserves investments, hides from active list, blocks login
   await dialog.getByRole("button", { name: "Archive investor" }).click();
   await expect(page.getByText("Investor archived. Historical records preserved.")).toBeVisible();
-  await expect(page.getByText("ARCHIVED")).toBeVisible();
+  await expect(page.getByText("ARCHIVED", { exact: true })).toBeVisible();
 
   // Historical investment remains intact
   await expect(page.getByText("EB-INV-PW-0001")).toBeVisible();

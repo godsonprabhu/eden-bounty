@@ -1,6 +1,7 @@
+import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const API_PROXY_ORIGIN = "https://eden-bounty-client.vercel.app";
+const API_PROXY_ORIGIN = "https://eden-bounty.vercel.app";
 const PRODUCTION_FRONTEND_ORIGINS = [
   "https://www.edenbounty.org",
   "https://edenbounty.org",
@@ -191,7 +192,7 @@ function cspMode(): "enforce" | "report-only" | "off" {
   return mode === "report-only" || mode === "off" ? mode : "enforce";
 }
 
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
 
   // The browser talks only to this same-origin endpoint. Official production domains and
@@ -219,7 +220,63 @@ export function proxy(request: NextRequest) {
   }
 
   const area = AREAS.find((a) => pathname === a.prefix || pathname.startsWith(`${a.prefix}/`));
-  if (area && !request.cookies.has(area.cookie)) {
+  if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true") {
+    if (area) {
+      const supaUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      const supaKey =
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+        process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+
+      if (supaUrl && supaKey) {
+        let supaRes = NextResponse.next({ request });
+        const supabase = createServerClient(supaUrl, supaKey, {
+          cookies: {
+            getAll() {
+              return request.cookies.getAll();
+            },
+            setAll(cookiesToSet) {
+              cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
+              supaRes = NextResponse.next({ request });
+              cookiesToSet.forEach(({ name, value, options }) =>
+                supaRes.cookies.set(name, value, {
+                  ...options,
+                  httpOnly: true,
+                  secure: process.env.NODE_ENV === "production",
+                  sameSite: "lax",
+                })
+              );
+            },
+          },
+        });
+
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        const role = (user?.app_metadata?.role as string | undefined) || "";
+
+        let authorized = false;
+        if (user) {
+          if (area.prefix === "/admin" && (role === "ADMIN" || role === "SUPER_ADMIN")) {
+            const { data } = await supabase.from("admin_users").select("id").eq("id", user.id).maybeSingle();
+            authorized = !!data;
+          } else if (area.prefix === "/investors/portal" && role === "INVESTOR") {
+            const { data } = await supabase.from("portal_users").select("id, role").eq("id", user.id).maybeSingle();
+            authorized = data?.role === "INVESTOR";
+          } else if (area.prefix === "/account" && role === "CUSTOMER") {
+            const { data } = await supabase.from("portal_users").select("id, role").eq("id", user.id).maybeSingle();
+            authorized = data?.role === "CUSTOMER";
+          }
+        }
+
+        if (!authorized) {
+          const url = request.nextUrl.clone();
+          url.pathname = area.login;
+          url.search = area.returnUrl ? `?returnUrl=${encodeURIComponent(pathname + search)}` : "";
+          return NextResponse.redirect(url);
+        }
+      }
+    }
+  } else if (area && !request.cookies.has(area.cookie)) {
     const url = request.nextUrl.clone();
     url.pathname = area.login;
     url.search = area.returnUrl ? `?returnUrl=${encodeURIComponent(pathname + search)}` : "";

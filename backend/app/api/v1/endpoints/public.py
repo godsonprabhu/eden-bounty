@@ -15,6 +15,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Any, Final
 
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import selectinload
+
 from app.api.deps import get_db, validate_request_origin
 from app.core.config import settings
 from app.core.rate_limit import SubmissionReservation, public_rate_limiter
@@ -32,11 +38,6 @@ from app.schemas.public import (
     EnquiryResponseData,
     EnquiryResponseEnvelope,
 )
-from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from sqlalchemy.orm import selectinload
 
 router = APIRouter(prefix="/public", tags=["Public Ingestion"])
 
@@ -485,6 +486,7 @@ async def _persist_enquiry_with_retry(
             if commit_exc is None:
                 # Database commit succeeded definitively!
                 outcome.persisted = True
+                outcome.persistence_ambiguous = False
                 assigned_ref = candidate_ref
                 if commit_cancelled:
                     raise asyncio.CancelledError()
@@ -496,6 +498,7 @@ async def _persist_enquiry_with_retry(
             if reconciled is True:
                 # Confirmed persisted despite commit exception!
                 outcome.persisted = True
+                outcome.persistence_ambiguous = False
                 assigned_ref = candidate_ref
                 if commit_cancelled:
                     raise asyncio.CancelledError()
@@ -520,6 +523,7 @@ async def _persist_enquiry_with_retry(
             raise commit_exc
 
         except IntegrityError as exc:
+            await db.rollback()
             err_str = str(exc).lower()
 
             # If idempotency key collided under concurrent race condition:
@@ -542,7 +546,8 @@ async def _persist_enquiry_with_retry(
             if "reference_number" in err_str and attempt < max_retries - 1:
                 continue
             if "reference_number" in err_str:
-                await reservation.release()
+                if not outcome.persistence_ambiguous:
+                    await reservation.release()
                 raise HTTPException(
                     status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                     detail="Failed to generate a unique enquiry reference number after maximum retries.",
@@ -627,6 +632,7 @@ async def submit_rfq_enquiry(
                 ),
             )
 
+        division_id = division.id
         normalized_email = str(payload.business_email).strip().lower()
 
         # 5. Check idempotency in database
@@ -670,8 +676,8 @@ async def submit_rfq_enquiry(
                 business_email=normalized_email,
                 contact_number=payload.contact_number,
                 country=payload.country,
-                initial_division_id=division.id,
-                current_division_id=division.id,
+                initial_division_id=division_id,
+                current_division_id=division_id,
                 product_focus=payload.product_focus,
                 quantity=payload.quantity,
                 unit_of_measurement=payload.unit_of_measurement,
@@ -766,6 +772,7 @@ async def submit_general_contact(
             )
 
         # 4. Persist to PostgreSQL before returning reference number
+        division_id = division.id
         authenticated_customer = await get_optional_customer_user(request, db)
         authenticated_customer_id = authenticated_customer.id if authenticated_customer else None
         normalized_email = str(payload.email).strip().lower()
@@ -780,8 +787,8 @@ async def submit_general_contact(
                 business_email=normalized_email,
                 contact_number=None,
                 country=payload.country,
-                initial_division_id=division.id,
-                current_division_id=division.id,
+                initial_division_id=division_id,
+                current_division_id=division_id,
                 product_focus=GENERAL_CONTACT_PRODUCT_FOCUS,
                 additional_notes=payload.comments,
                 status="NEW",

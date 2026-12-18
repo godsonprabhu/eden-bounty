@@ -2,6 +2,7 @@ import Link from "next/link";
 import { siteConfig } from "@/config/site";
 import { businessDivisions } from "@/data/divisions";
 import { SITE_NAV } from "./nav";
+import { CookiePreferencesButton } from "./CookieConsentBanner";
 import { Shell, Wordmark } from "./primitives";
 
 export function SiteFooter() {
@@ -23,7 +24,7 @@ export function SiteFooter() {
             </a>
           </div>
 
-          <nav aria-label="Footer" className="grid grid-cols-2 gap-10 sm:grid-cols-3 lg:col-span-7">
+          <nav aria-label="Footer" className="grid grid-cols-2 gap-10 sm:grid-cols-4 lg:col-span-7">
             <div>
               <p className="eb-eyebrow">Navigate</p>
               <ul className="mt-5 space-y-3 text-sm">
@@ -50,6 +51,34 @@ export function SiteFooter() {
                   <Link href="/services" className="text-brand">
                     All services →
                   </Link>
+                </li>
+              </ul>
+            </div>
+            <div className="sm:col-span-1">
+              <p className="eb-eyebrow">Legal</p>
+              <ul className="mt-5 space-y-3 text-sm">
+                <li>
+                  <Link href="/privacy-policy" className="text-ink-muted transition-colors hover:text-brand">
+                    Privacy Policy
+                  </Link>
+                </li>
+                <li>
+                  <Link href="/terms" className="text-ink-muted transition-colors hover:text-brand">
+                    Terms &amp; Conditions
+                  </Link>
+                </li>
+                <li>
+                  <Link href="/cookie-policy" className="text-ink-muted transition-colors hover:text-brand">
+                    Cookie Policy
+                  </Link>
+                </li>
+                <li>
+                  <Link href="/investor-terms" className="text-ink-muted transition-colors hover:text-brand">
+                    Investor Terms
+                  </Link>
+                </li>
+                <li>
+                  <CookiePreferencesButton />
                 </li>
               </ul>
             </div>

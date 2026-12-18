@@ -109,7 +109,7 @@ async def login_test_admin(
 # ==============================================================================
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_01_dashboard_metrics_accuracy(
     async_client: AsyncClient,
     db_session: AsyncSession,
@@ -186,7 +186,7 @@ async def test_01_dashboard_metrics_accuracy(
     assert data["unassigned_count"] == 7
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_02_dashboard_empty_database(
     async_client: AsyncClient,
     db_session: AsyncSession,
@@ -213,7 +213,7 @@ async def test_02_dashboard_empty_database(
         assert div["count"] == 0
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_03_today_intake_utc_date_boundary(
     async_client: AsyncClient,
     db_session: AsyncSession,
@@ -279,7 +279,7 @@ async def test_03_today_intake_utc_date_boundary(
 # ==============================================================================
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_04_dashboard_activity_audit_reuse(
     async_client: AsyncClient,
     db_session: AsyncSession,
@@ -383,7 +383,7 @@ async def test_04_dashboard_activity_audit_reuse(
     assert "CONFIDENTIAL INTERNAL TRADE DESK NOTE" not in raw_response_text
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_05_dashboard_activity_rbac(
     async_client: AsyncClient,
     db_session: AsyncSession,
@@ -418,7 +418,7 @@ async def test_05_dashboard_activity_rbac(
     assert res_super.status_code == status.HTTP_200_OK
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_06_dashboard_activity_limit_parameter(
     async_client: AsyncClient,
     db_session: AsyncSession,
@@ -467,7 +467,7 @@ async def test_06_dashboard_activity_limit_parameter(
     assert len(items) == 2
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_07_dashboard_query_performance_measurement(
     async_client: AsyncClient,
     db_session: AsyncSession,

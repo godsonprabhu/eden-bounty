@@ -19,6 +19,10 @@ export function GET(): Response {
     "/contact",
     "/services",
     "/rfq",
+    "/privacy-policy",
+    "/terms",
+    "/cookie-policy",
+    "/investor-terms",
     ...businessDivisions.map(({ id }) => `/services/${id}`),
   ];
 

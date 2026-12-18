@@ -453,39 +453,6 @@ class AdminUserDetailOut(BaseModel):
     created_at: datetime
 
 
-class AdminUserCreateIn(BaseModel):
-    email: EmailStr
-    first_name: str = Field(..., min_length=1, max_length=100)
-    last_name: str = Field(..., min_length=1, max_length=100)
-    job_title: str | None = Field(default=None, max_length=100)
-    role: str = Field(default="OPERATIONS_ADMIN")
-    temporary_password: str | None = None
-    is_active: bool = True
-
-
-class AdminUserUpdateIn(BaseModel):
-    first_name: str | None = Field(default=None, min_length=1, max_length=100)
-    last_name: str | None = Field(default=None, min_length=1, max_length=100)
-    job_title: str | None = Field(default=None, max_length=100)
-    role: str | None = None
-    is_active: bool | None = None
-
-
-class AdminUserCreatedResponse(BaseModel):
-    admin: AdminUserDetailOut
-    temporary_password: str
-
-
-class AdminUserCreatedEnvelope(BaseModel):
-    success: bool = True
-    data: AdminUserCreatedResponse
-
-
-class AdminUserDetailEnvelope(BaseModel):
-    success: bool = True
-    data: AdminUserDetailOut
-
-
 class AdminUsersListEnvelope(BaseModel):
     success: bool = True
     data: list[AdminUserDetailOut]

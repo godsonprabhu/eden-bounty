@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { Mail, MapPin, Clock, Building2, ArrowUpRight, ShieldCheck, ArrowRight } from "lucide-react";
-import { siteConfig } from "@/config/site";
 
 export const COMPANY = {
   legalName: "EDEN BOUNTY SDN. BHD.",

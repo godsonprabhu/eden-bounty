@@ -42,7 +42,40 @@ const FALLBACK: Record<number, string> = {
   429: "Too many attempts. Please wait a few minutes and try again.",
 };
 
+const NEXT_API_ROUTES: Record<string, string> = {
+  "/public/cms/services": "/api/public/cms/services",
+  "/public/services": "/api/public/cms/services",
+  "/public/cms/directors": "/api/public/cms/directors",
+  "/public/directors": "/api/public/cms/directors",
+  "/public/cms/company": "/api/public/cms/company",
+  "/public/company": "/api/public/cms/company",
+  "/public/rfq/enquire": "/api/public/rfq/enquire",
+  "/public/contact": "/api/public/contact",
+  "/customer/me": "/api/auth/supabase/me",
+  "/investor/me": "/api/auth/supabase/me",
+  "/customer/logout": "/api/auth/supabase/logout",
+  "/investor/logout": "/api/auth/supabase/logout",
+  "/customer/orders": "/api/portal/customer/orders",
+  "/customer/enquiries": "/api/portal/customer/enquiries",
+  "/investor/overview": "/api/portal/investor/overview",
+  "/investor/comments": "/api/portal/investor/comments",
+  "/investor/expectations": "/api/portal/investor/expectations",
+  "/admin/overview": "/api/admin/overview",
+  "/admin/enquiries": "/api/admin/enquiries",
+  "/admin/orders": "/api/admin/orders",
+  "/admin/portal-users": "/api/admin/portal-users",
+  "/admin/audit": "/api/admin/audit",
+};
+
 export function apiUrl(path: string): string {
+  if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true") {
+    const cleanPath = path.split("?")[0];
+    const mapped = NEXT_API_ROUTES[cleanPath];
+    if (mapped) {
+      const qs = path.includes("?") ? path.slice(path.indexOf("?")) : "";
+      return `${API_BASE_URL}${mapped}${qs}`;
+    }
+  }
   return `${API_BASE_URL}/api/v1${path}`;
 }
 
@@ -54,6 +87,9 @@ export async function api<T>(path: string, options: ApiOptions = {}): Promise<T>
   else if (body !== undefined) headers["Content-Type"] = "application/json";
   if (csrf) headers["X-CSRF-Token"] = csrf;
 
+  const controller = signal ? null : new AbortController();
+  const timeoutId = controller ? setTimeout(() => controller.abort(), 25_000) : null;
+
   let res: Response;
   try {
     res = await fetch(apiUrl(path), {
@@ -61,12 +97,17 @@ export async function api<T>(path: string, options: ApiOptions = {}): Promise<T>
       headers,
       credentials: "include",
       body: raw ?? (body !== undefined ? JSON.stringify(body) : undefined),
-      signal,
+      signal: signal ?? controller?.signal,
       cache: "no-store",
     });
   } catch (err) {
-    if (err instanceof DOMException && err.name === "AbortError") throw err;
+    if (err instanceof DOMException && err.name === "AbortError") {
+      if (signal?.aborted) throw err;
+      throw new ApiError(408, "Request timed out. The server may be starting up—please try again.");
+    }
     throw new ApiError(0, "Unable to reach the server. Please check your connection and try again.");
+  } finally {
+    if (timeoutId !== null) clearTimeout(timeoutId);
   }
 
   if (res.ok) {

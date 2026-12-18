@@ -69,6 +69,31 @@ export function PortalAuthProvider({ area, children }: { area: PortalArea; child
     if (!isLoading && !user) router.replace(config.login);
   }, [isLoading, user, router, config.login]);
 
+  // Synchronise logout across tabs for the same portal area only (never affects admin or public tabs).
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const channelName = `eb_portal_logout_${area}`;
+    let channel: BroadcastChannel | null = null;
+    const handleLogoutSignal = () => {
+      setUser(null);
+      router.replace(config.login);
+    };
+    if ("BroadcastChannel" in window) {
+      channel = new BroadcastChannel(channelName);
+      channel.onmessage = (event) => {
+        if (event.data === "logout") handleLogoutSignal();
+      };
+    }
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === channelName && event.newValue) handleLogoutSignal();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => {
+      channel?.close();
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [area, config.login, router]);
+
   const csrfToken = user?.csrf_token ?? null;
   const logout = useCallback(async () => {
     try {
@@ -76,9 +101,22 @@ export function PortalAuthProvider({ area, children }: { area: PortalArea; child
     } catch {
       /* the session may already be gone; leave regardless */
     }
+    if (typeof window !== "undefined") {
+      const channelName = `eb_portal_logout_${area}`;
+      if ("BroadcastChannel" in window) {
+        try {
+          const ch = new BroadcastChannel(channelName);
+          ch.postMessage("logout");
+          ch.close();
+        } catch {}
+      }
+      try {
+        localStorage.setItem(channelName, String(Date.now()));
+      } catch {}
+    }
     setUser(null);
     router.replace(config.login);
-  }, [config.api, config.login, router, csrfToken]);
+  }, [area, config.api, config.login, router, csrfToken]);
 
   const value = useMemo<PortalAuthValue>(
     () => ({ area, user, csrfToken, isLoading, refresh, logout }),

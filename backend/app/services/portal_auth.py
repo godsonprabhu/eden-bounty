@@ -6,6 +6,7 @@ layered sign-in throttling, SHA-256 session digests, per-session CSRF token) for
 """
 
 import asyncio
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -54,6 +55,8 @@ class SignInOutcome:
     user: PortalUser | None = None
     account: PortalUser | None = None
     reason: str | None = None
+    db_ms: float = 0.0
+    argon2_ms: float = 0.0
 
 
 async def authenticate_portal_user(
@@ -67,8 +70,10 @@ async def authenticate_portal_user(
     refuses the attempt without touching the account-wide counter, so one client cannot push an
     account into the account-wide lock. Commits counter changes.
     """
+    t_db0 = time.perf_counter()
     stmt = select(PortalUser).where(PortalUser.email == email.strip().lower()).with_for_update()
     user = (await db.execute(stmt)).scalar_one_or_none()
+    db_ms = (time.perf_counter() - t_db0) * 1000
     now = datetime.now(UTC)
 
     if not user:
@@ -95,21 +100,24 @@ async def authenticate_portal_user(
         await asyncio.to_thread(verify_dummy_password)
         return SignInOutcome(account=user, reason="client_throttled")
 
-    if not await asyncio.to_thread(verify_password, password, user.password_hash):
+    t_pw0 = time.perf_counter()
+    pw_valid = await asyncio.to_thread(verify_password, password, user.password_hash)
+    argon2_ms = (time.perf_counter() - t_pw0) * 1000
+    if not pw_valid:
         user.failed_login_attempts += 1
         if user.failed_login_attempts >= settings.ACCOUNT_LOCKOUT_MAX_ATTEMPTS:
             user.locked_until = now + timedelta(minutes=settings.LOCKOUT_DURATION_MINUTES)
         await db.commit()
         reason = "bad_password" if has_usable_password(user.password_hash) else "invitation_pending"
-        return SignInOutcome(account=user, reason=reason)
+        return SignInOutcome(account=user, reason=reason, db_ms=db_ms, argon2_ms=argon2_ms)
 
     if user.email_verified_at is None:
-        return SignInOutcome(account=user, reason="email_unverified")
+        return SignInOutcome(account=user, reason="email_unverified", db_ms=db_ms, argon2_ms=argon2_ms)
 
     user.failed_login_attempts = 0
     user.locked_until = None
     user.last_login_at = now
-    return SignInOutcome(user=user, account=user)
+    return SignInOutcome(user=user, account=user, db_ms=db_ms, argon2_ms=argon2_ms)
 
 
 async def record_failed_sign_in(

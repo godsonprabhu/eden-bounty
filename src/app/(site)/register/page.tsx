@@ -422,7 +422,15 @@ function RegisterForm() {
                 className="mt-0.5 h-4 w-4 rounded-[2px] border-line-strong text-brand focus:ring-brand cursor-pointer"
               />
               <span>
-                I agree to the corporate terms of use, privacy governance, and commercial confidentiality declarations of {siteConfig.legalName}.
+                I agree to the{" "}
+                <Link href="/terms" className="text-brand underline underline-offset-2 hover:opacity-80">
+                  Terms &amp; Conditions
+                </Link>
+                ,{" "}
+                <Link href="/privacy-policy" className="text-brand underline underline-offset-2 hover:opacity-80">
+                  Privacy Policy
+                </Link>
+                , and commercial confidentiality declarations of {siteConfig.legalName}.
               </span>
             </label>
             <FormFieldError error={fieldErrors.terms} />

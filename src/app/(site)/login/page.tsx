@@ -64,22 +64,22 @@ function AdminLoginForm() {
     }
   }, [isLoading, isAuthenticated, router, safeReturnUrl]);
 
-  // A customer or investor who is already signed in goes straight to their dashboard.
+  // A customer who is already signed in goes straight to their account dashboard, unless an
+  // explicit admin returnUrl was requested. Investor sessions remain isolated on /investors/portal
+  // and must never hijack /login away from administrators.
   useEffect(() => {
     if (isLoading || isAuthenticated) return;
+    if (searchParams?.get("returnUrl")) return;
     let active = true;
-    Promise.allSettled([api("/customer/me"), api("/investor/me")]).then(([custRes, invRes]) => {
-      if (!active) return;
-      if (custRes.status === "fulfilled") {
-        router.replace("/account");
-      } else if (invRes.status === "fulfilled") {
-        router.replace("/investors/portal");
-      }
-    });
+    api("/customer/me")
+      .then(() => {
+        if (active) router.replace("/account");
+      })
+      .catch(() => undefined);
     return () => {
       active = false;
     };
-  }, [isLoading, isAuthenticated, router]);
+  }, [isLoading, isAuthenticated, router, searchParams]);
 
   const handleFocusField = useCallback((fieldName: string) => {
     const el = document.getElementById(fieldName === "email" ? emailId : passwordId);
@@ -391,6 +391,17 @@ function AdminLoginForm() {
         </Link>
         <Link href="/register?role=customer" className="min-h-11 content-center font-semibold text-brand underline decoration-brand underline-offset-4 transition-colors hover:text-brand-hover">
           Need an account? Register here →
+        </Link>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center justify-center gap-4 text-[11px] text-ink-subtle">
+        <Link href="/privacy-policy" className="hover:text-brand underline underline-offset-2">
+          Privacy Policy
+        </Link>
+        <Link href="/terms" className="hover:text-brand underline underline-offset-2">
+          Terms &amp; Conditions
+        </Link>
+        <Link href="/cookie-policy" className="hover:text-brand underline underline-offset-2">
+          Cookie Policy
         </Link>
       </div>
     </div>

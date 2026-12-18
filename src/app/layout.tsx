@@ -6,6 +6,7 @@ import { GlobalUIStateProvider } from "@/context/GlobalUIStateContext";
 import { GlobalOfflineBanner } from "@/components/ui/states/GlobalOfflineBanner";
 import { ToastContainer } from "@/components/ui/states/ToastContainer";
 import { SessionExpiredModal } from "@/components/ui/states/SessionExpiredModal";
+import { CookieConsentBanner } from "@/components/site/CookieConsentBanner";
 import "./globals.css";
 import { SITE_URL } from "@/config/site-url";
 import { siteConfig } from "@/config/site";
@@ -185,6 +186,7 @@ export default async function RootLayout({
             <ToastContainer />
             <SessionExpiredModal />
             {children}
+            <CookieConsentBanner />
           </GlobalUIStateProvider>
         </ThemeProvider>
       </body>

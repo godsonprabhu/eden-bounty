@@ -9,6 +9,7 @@ investor identifier from the client, and a record that belongs to someone else i
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+import time
 from typing import Annotated
 from uuid import UUID
 
@@ -362,6 +363,7 @@ async def investor_login(
     """Authenticates investor accounts only. Administrator and customer credentials are refused
     here with the same generic error as a wrong password."""
     validate_request_origin(request)
+    t_start = time.perf_counter()
     await login_failure_throttle.ensure_allowed(request)
     email = str(credentials.email).strip().lower()
     throttled = await login_failure_throttle.is_blocked_for_account(request, email)
@@ -385,6 +387,12 @@ async def investor_login(
     await login_failure_throttle.record_success(request, email)
 
     csrf_token = await create_portal_session(db, user, request, response)
+    t_end = time.perf_counter()
+    response.headers["Server-Timing"] = (
+        f"db;dur={outcome.db_ms:.1f}, "
+        f"argon2;dur={outcome.argon2_ms:.1f}, "
+        f"total;dur={(t_end - t_start) * 1000:.1f}"
+    )
     return Envelope(
         data=PortalLoginData(
             user=PortalUserPublic.model_validate(user),

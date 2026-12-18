@@ -31,7 +31,7 @@ test("Next.js proxy trusts official production domains, preserves Vercel preview
           origin: trustedOrigin,
         },
       });
-      const res = proxy(req);
+      const res = await proxy(req);
       expect(res.status).toBe(200);
       expect(res.headers.get("x-middleware-request-origin")).toBe(trustedOrigin);
     }
@@ -45,13 +45,13 @@ test("Next.js proxy trusts official production domains, preserves Vercel preview
         origin: "https://eden-bounty-client-git-preview.vercel.app",
       },
     });
-    const previewRes = proxy(previewReq);
+    const previewRes = await proxy(previewReq);
     expect(previewRes.status).toBe(200);
     expect(previewRes.headers.get("x-middleware-request-origin")).toBe("https://eden-bounty-client.vercel.app");
 
     // When NEXT_PUBLIC_SITE_URL is configured, preview requests normalize to it.
     mutableEnv.NEXT_PUBLIC_SITE_URL = "https://www.edenbounty.org";
-    const previewWithSiteRes = proxy(previewReq);
+    const previewWithSiteRes = await proxy(previewReq);
     expect(previewWithSiteRes.status).toBe(200);
     expect(previewWithSiteRes.headers.get("x-middleware-request-origin")).toBe("https://www.edenbounty.org");
 
@@ -85,7 +85,7 @@ test("Next.js proxy trusts official production domains, preserves Vercel preview
 
     for (const c of rejectedCases) {
       const req = new NextRequest(c.url, { method: "POST", headers: c.headers });
-      const res = proxy(req);
+      const res = await proxy(req);
       expect(res.status).toBe(403);
       expect((await res.json()).detail).toBe("Request origin not permitted by security policy");
     }
@@ -116,11 +116,20 @@ test("same-origin API proxy normalizes the trusted frontend origin and rejects f
   expect((await rejected.json()).detail).toBe("Request origin not permitted by security policy");
 });
 
-test("forgot-password uses a generic response without sending email", async ({ page }) => {
+test("forgot-password refuses to claim OTP dispatch when email delivery is unavailable", async ({ page }) => {
   await page.goto("/forgot-password");
   await page.getByLabel("Email").fill(customerEmail);
   await page.getByRole("button", { name: /Send 6-Digit Code/ }).click();
-  await expect(page.getByText(/If an account is associated with this email address/i)).toBeVisible();
+  await expect(page.getByText(/email delivery is currently unavailable/i)).toBeVisible();
+  await expect(page.getByText(/verification code has been dispatched/i)).toHaveCount(0);
+});
+
+test("google oauth callback handles missing parameters and invalid state gracefully", async ({ page }) => {
+  await page.goto("/auth/google/callback");
+  await expect(page.getByText(/Missing Google authorization parameters/i)).toBeVisible();
+
+  await page.goto("/auth/google/callback?code=fake-code&state=invalid-state");
+  await expect(page.getByText(/Invalid or expired Google OAuth state/i)).toBeVisible();
 });
 
 test("administrator reset link changes password and revokes the existing session", async ({ browser }) => {
