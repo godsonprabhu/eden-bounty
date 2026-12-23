@@ -1,0 +1,100 @@
+name: Verify Backup Recovery (Isolated)
+
+on:
+  workflow_dispatch:
+    inputs:
+      backup_key:
+        description: "R2 object key to verify (daily/, weekly/, or monthly/)"
+        required: true
+        default: "daily/eden_bounty_20261223_151025.dump.gpg"
+
+permissions:
+  contents: read
+
+jobs:
+  verify-restore:
+    name: Decrypt & Restore into Ephemeral Postgres 18
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local_test_password
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Install PostgreSQL 18 client & AWS CLI
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq curl ca-certificates gnupg awscli
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-18
+          pg_restore --version
+
+      - name: Download, verify SHA-256, decrypt, and restore
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          BACKUP_GPG_PASSPHRASE: ${{ secrets.BACKUP_GPG_PASSPHRASE }}
+          BACKUP_KEY: ${{ github.event.inputs.backup_key }}
+        run: |
+          set -euo pipefail
+          umask 077
+
+          test -n "${AWS_ACCESS_KEY_ID:-}" || { echo "ERROR: R2_ACCESS_KEY_ID secret is missing or empty"; exit 1; }
+          test -n "${AWS_SECRET_ACCESS_KEY:-}" || { echo "ERROR: R2_SECRET_ACCESS_KEY secret is missing or empty"; exit 1; }
+          test -n "${R2_ACCOUNT_ID:-}" || { echo "ERROR: R2_ACCOUNT_ID secret is missing or empty"; exit 1; }
+          test -n "${R2_BUCKET_NAME:-}" || { echo "ERROR: R2_BUCKET_NAME secret is missing or empty"; exit 1; }
+          test -n "${BACKUP_GPG_PASSPHRASE:-}" || { echo "ERROR: BACKUP_GPG_PASSPHRASE secret is missing or empty"; exit 1; }
+
+          if [[ "$BACKUP_KEY" == *".."* ]] || ! [[ "$BACKUP_KEY" =~ ^(daily|weekly|monthly)/[a-zA-Z0-9._-]+\.dump\.gpg$ ]]; then
+            echo "ERROR: Invalid backup_key format"
+            exit 1
+          fi
+
+          TMP_DIR=$(mktemp -d)
+          cleanup() { rm -rf "$TMP_DIR"; }
+          trap cleanup EXIT
+
+          ENDPOINT="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          BASE_NAME=$(basename "$BACKUP_KEY")
+
+          aws s3 cp "s3://${R2_BUCKET_NAME}/${BACKUP_KEY}" "${TMP_DIR}/${BASE_NAME}" --endpoint-url "$ENDPOINT"
+          aws s3 cp "s3://${R2_BUCKET_NAME}/${BACKUP_KEY}.sha256" "${TMP_DIR}/${BASE_NAME}.sha256" --endpoint-url "$ENDPOINT"
+
+          (cd "$TMP_DIR" && sha256sum -c "${BASE_NAME}.sha256")
+
+          gpg --batch --yes --passphrase-fd 3 --pinentry-mode loopback --decrypt "${TMP_DIR}/${BASE_NAME}" 3<<< "$BACKUP_GPG_PASSPHRASE" \
+            | pg_restore --list > /dev/null
+
+          PG_URL="postgresql://postgres:local_test_password@127.0.0.1:5432/postgres"
+          psql "$PG_URL" -c "CREATE DATABASE eden_restore_verify;"
+
+          TEST_URL="postgresql://postgres:local_test_password@127.0.0.1:5432/eden_restore_verify"
+          psql "$TEST_URL" -v ON_ERROR_STOP=1 -c "
+            CREATE SCHEMA IF NOT EXISTS auth;
+            CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS \$\$ SELECT NULL::uuid \$\$;
+            CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS \$\$ SELECT '{}'::jsonb \$\$;
+            CREATE EXTENSION IF NOT EXISTS pgcrypto;
+            CREATE EXTENSION IF NOT EXISTS \"uuid-ossp\";
+          "
+
+          gpg --batch --yes --passphrase-fd 3 --pinentry-mode loopback --decrypt "${TMP_DIR}/${BASE_NAME}" 3<<< "$BACKUP_GPG_PASSPHRASE" \
+            | pg_restore --schema=public --clean --if-exists --no-owner --exit-on-error --dbname="$TEST_URL"
+
+          psql "$TEST_URL" -c "SELECT count(*) AS public_tables FROM pg_tables WHERE schemaname = 'public';"
+          psql "$TEST_URL" -c "SELECT count(*) AS public_views FROM pg_views WHERE schemaname = 'public';"
