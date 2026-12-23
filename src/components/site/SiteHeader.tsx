@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArrowRight, ArrowUpRight, ChevronDown, Menu, Moon, Sun, X } from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
+import { WebsiteChatWidget } from "@/components/site/WebsiteChatWidget";
 import { useScrolled } from "@/hooks/useScrolled";
 import { useModalFocusTrap } from "@/hooks/useModalFocusTrap";
 import { siteConfig } from "@/config/site";
@@ -300,6 +301,7 @@ export function SiteHeader() {
         </nav>
 
         <div className="flex items-center gap-3">
+          <WebsiteChatWidget />
           <ThemeToggle />
           <button
             type="button"

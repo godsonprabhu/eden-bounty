@@ -1,7 +1,7 @@
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
-import { encryptSensitiveValue, decryptSensitiveValue } from "./encryption";
+import { encryptSensitiveValue, decryptSensitiveValue } from "./encryption.ts";
 
 describe("AES-256-GCM encryption utility", () => {
   const keyV1 = crypto.randomBytes(32).toString("hex");

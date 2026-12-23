@@ -10,7 +10,21 @@ const InboundEmailSchema = z.object({
   subject: z.string().trim().max(255).optional().default("Inbound Email"),
   text: z.string().max(20000).optional().default(""),
   html: z.string().max(50000).optional(),
+  message_id: z.string().max(512).optional(),
+  in_reply_to: z.string().max(512).optional(),
+  references: z.string().max(2000).optional(),
 });
+
+const AUTHORISED_ALIASES = ["info@edenbounty.org", "vimal@edenbounty.org", "selva@edenbounty.org"];
+
+function resolveRecipientAlias(toField: string | string[] | undefined): string {
+  const list = Array.isArray(toField) ? toField : toField ? [toField] : [];
+  const lower = list.map((s) => s.toLowerCase());
+  for (const alias of AUTHORISED_ALIASES) {
+    if (lower.some((item) => item.includes(alias))) return alias;
+  }
+  return list[0]?.trim().toLowerCase() || "info@edenbounty.org";
+}
 
 function verifySvixSignature(payload: string, headers: Headers, secret: string): boolean {
   const svixId = headers.get("svix-id");
@@ -84,6 +98,72 @@ export async function POST(request: Request) {
     if (error) {
       return NextResponse.json({ detail: "Unable to store inbound email." }, { status: 400 });
     }
+
+    // Also ingest into Unified Communication Centre (private EMAIL channel)
+    const externalMsgId = d.message_id || svixId;
+    const { data: dupMeta } = await admin
+      .from("communication_email_metadata")
+      .select("conversation_id")
+      .eq("external_message_id", externalMsgId)
+      .maybeSingle();
+
+    if (!dupMeta) {
+      let convId: string | null = null;
+      if (d.in_reply_to) {
+        const { data: parentMeta } = await admin
+          .from("communication_email_metadata")
+          .select("conversation_id")
+          .eq("external_message_id", d.in_reply_to)
+          .maybeSingle();
+        convId = parentMeta?.conversation_id ?? null;
+      }
+
+      if (!convId) {
+        convId = crypto.randomUUID();
+        await admin.from("conversations").insert({
+          id: convId,
+          user_id: null,
+          subject: stripHeaderInjection(d.subject),
+          channel: "EMAIL",
+          status: "OPEN",
+        });
+      }
+
+      const msgId = crypto.randomUUID();
+      await admin.from("conversation_messages").insert({
+        id: msgId,
+        conversation_id: convId,
+        sender_id: null,
+        sender_type: "EXTERNAL_EMAIL",
+        message_body: d.text || "(HTML email)",
+        message_type: "EMAIL",
+        is_internal_only: false,
+      });
+
+      await admin.from("communication_email_metadata").insert({
+        id: crypto.randomUUID(),
+        conversation_id: convId,
+        external_message_id: externalMsgId,
+        in_reply_to: d.in_reply_to || null,
+        references_header: d.references || null,
+        sender_email: stripHeaderInjection(d.from).toLowerCase(),
+        recipient_email: resolveRecipientAlias(d.to),
+        email_subject: stripHeaderInjection(d.subject),
+        direction: "INBOUND",
+        delivery_status: "RECEIVED",
+        received_at: new Date().toISOString(),
+      });
+
+      await admin.from("communication_notifications").insert({
+        id: crypto.randomUUID(),
+        user_id: null,
+        conversation_id: convId,
+        message_id: msgId,
+        notification_type: "ADMIN_NEW_EMAIL",
+        is_read: false,
+      });
+    }
+
     return NextResponse.json({ success: true, reference_number: refNum }, { status: 201 });
   } catch {
     return NextResponse.json({ detail: "Unable to process inbound webhook." }, { status: 500 });

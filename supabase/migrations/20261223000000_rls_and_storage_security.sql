@@ -49,7 +49,7 @@ DO $$
 BEGIN
   IF to_regprocedure('public.is_active_investor()') IS NOT NULL THEN
     EXECUTE 'ALTER FUNCTION public.is_active_investor() OWNER TO postgres';
-    EXECUTE 'ALTER FUNCTION public.is_active_investor() SET search_path = ''''';
+    EXECUTE 'ALTER FUNCTION public.is_active_investor() SET search_path = pg_catalog, public, auth';
     EXECUTE 'REVOKE ALL ON FUNCTION public.is_active_investor() FROM PUBLIC, anon';
     EXECUTE 'GRANT EXECUTE ON FUNCTION public.is_active_investor() TO authenticated, service_role';
   END IF;
@@ -91,6 +91,28 @@ ALTER TABLE public.investor_expectations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.investor_updates ENABLE ROW LEVEL SECURITY;
 
 -- 3. Column-level & table-level privileges
+DO $$
+DECLARE
+  r record;
+BEGIN
+  FOR r IN
+    SELECT DISTINCT table_name, column_name, grantee, privilege_type
+    FROM information_schema.column_privileges
+    WHERE table_schema = 'public'
+      AND table_name IN ('portal_users', 'company_settings')
+      AND grantee IN ('PUBLIC', 'anon', 'authenticated')
+      AND privilege_type IN ('SELECT', 'INSERT', 'UPDATE', 'REFERENCES')
+  LOOP
+    EXECUTE format(
+      'REVOKE %s (%I) ON public.%I FROM %s',
+      r.privilege_type,
+      r.column_name,
+      r.table_name,
+      CASE WHEN r.grantee = 'PUBLIC' THEN 'PUBLIC' ELSE quote_ident(r.grantee) END
+    );
+  END LOOP;
+END $$;
+
 REVOKE UPDATE ON public.portal_users FROM PUBLIC, anon, authenticated;
 GRANT UPDATE (full_name, company_name, contact_number) ON public.portal_users TO authenticated;
 

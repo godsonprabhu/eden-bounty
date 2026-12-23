@@ -49,6 +49,11 @@ const OPERATIONS_NAV: NavItem[] = [
     icon: Inbox,
   },
   {
+    name: "Communication Centre",
+    href: "/admin/communication",
+    icon: Inbox,
+  },
+  {
     name: "Customers",
     href: "/admin/customers",
     icon: Users,
