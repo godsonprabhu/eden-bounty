@@ -97,6 +97,9 @@ jobs:
               IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
                 EXECUTE 'CREATE ROLE service_role NOLOGIN NOINHERIT';
               END IF;
+              IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'supabase_admin') THEN
+                EXECUTE 'CREATE ROLE supabase_admin NOLOGIN NOINHERIT';
+              END IF;
             END
             \$\$;
             CREATE SCHEMA IF NOT EXISTS auth;
