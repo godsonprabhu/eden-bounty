@@ -452,6 +452,40 @@ export async function apiSearchEnquiries(
   csrfToken: string | null,
   options?: { signal?: AbortSignal }
 ): Promise<EnquiryListResponseData> {
+  if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true") {
+    const query = new URLSearchParams();
+    if (body.search) query.set("q", body.search);
+    if (body.status) query.set("status", body.status);
+    if (body.division_id) query.set("division", body.division_id);
+    if (body.assigned_admin_id) query.set("assigned_admin_id", body.assigned_admin_id);
+    if (body.page) query.set("page", String(body.page));
+    if (body.limit) query.set("limit", String(body.limit));
+    if (body.sort_by) query.set("sort_by", body.sort_by);
+    if (body.sort_order) query.set("sort_order", body.sort_order);
+    const qs = query.toString();
+    const res = await fetch(`/api/admin/enquiries${qs ? `?${qs}` : ""}`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      credentials: "include",
+      signal: options?.signal,
+    });
+    const raw = await handleResponse<{
+      data: EnquiryListResponseData["items"];
+      total?: number;
+      page?: number;
+      limit?: number;
+      total_pages?: number;
+    }>(res);
+    const items = Array.isArray(raw.data) ? raw.data : [];
+    return {
+      items,
+      total: raw.total ?? items.length,
+      page: raw.page ?? body.page ?? 1,
+      limit: raw.limit ?? body.limit ?? 20,
+      total_pages: raw.total_pages ?? 1,
+    } as unknown as EnquiryListResponseData;
+  }
+
   const url = `${API_BASE_URL}/api/v1/admin/rfqs/search`;
 
   const headers: Record<string, string> = {
@@ -481,7 +515,10 @@ export async function apiSearchEnquiries(
  * Fetches active administrators directory for filter selector from GET /api/v1/admin/administrators.
  */
 export async function apiGetAdministrators(): Promise<AdminAssigneeSummary[]> {
-  const url = `${API_BASE_URL}/api/v1/admin/administrators`;
+  const url =
+    process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true"
+      ? "/api/admin/administrators"
+      : `${API_BASE_URL}/api/v1/admin/administrators`;
   const res = await fetch(url, {
     method: "GET",
     headers: {
@@ -536,6 +573,23 @@ export async function apiAssignEnquiry(
   csrfToken: string | null,
   options?: MutationRequestOptions
 ): Promise<EnquiryDetailResponseData> {
+  if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true") {
+    const res = await fetch(`/api/admin/enquiries/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      credentials: "include",
+      signal: options?.signal,
+      body: JSON.stringify({
+        assigned_admin_id: payload.assigned_admin_id,
+      }),
+    });
+    const envelope = await handleResponse<EnquiryDetailEnvelope>(res);
+    return envelope.data;
+  }
+
   if (!csrfToken) {
     throw new AdminApiError(403, "CSRF security token is missing or expired. Please refresh the page.");
   }
@@ -624,6 +678,23 @@ export async function apiAddEnquiryNote(
   csrfToken: string | null,
   options?: MutationRequestOptions
 ): Promise<EnquiryNoteItem> {
+  if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true") {
+    const res = await fetch(`/api/admin/enquiries/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      credentials: "include",
+      signal: options?.signal,
+      body: JSON.stringify({
+        internal_notes: payload.note_text.trim(),
+      }),
+    });
+    const envelope = await handleResponse<EnquiryNoteResponseEnvelope>(res);
+    return envelope.data;
+  }
+
   if (!csrfToken) {
     throw new AdminApiError(403, "CSRF security token is missing or expired. Please refresh the page.");
   }
