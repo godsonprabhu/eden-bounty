@@ -8,6 +8,39 @@ import { api } from "@/lib/api";
 // Always use the same-origin Next.js rewrite so session cookies remain first-party.
 const API_BASE_URL = "";
 
+// ----------------------------------------------------------------------
+// CSRF token management
+// ----------------------------------------------------------------------
+
+let cachedCsrfToken: string | null = null;
+
+async function getCsrfToken(): Promise<string | null> {
+  if (cachedCsrfToken) return cachedCsrfToken;
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/csrf`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      credentials: "include",
+      cache: "no-store",
+    });
+    if (res.ok) {
+      const json = (await res.json().catch(() => ({}))) as { csrf_token?: string };
+      if (json.csrf_token) {
+        cachedCsrfToken = json.csrf_token;
+        return cachedCsrfToken;
+      }
+    }
+  } catch {
+    // CSRF token fetch failed; callers will proceed without it and receive 403 if required.
+  }
+  return null;
+}
+
+async function ensureCsrfToken(csrfToken: string | null): Promise<string | null> {
+  if (csrfToken) return csrfToken;
+  return getCsrfToken();
+}
+
 export interface Envelope<T> {
   data: T;
   message?: string | null;
@@ -255,9 +288,10 @@ export async function createAdminInvestorContent(
   payload: InvestorContentPayload,
   csrfToken: string | null
 ): Promise<InvestorContentItem> {
+  const token = await ensureCsrfToken(csrfToken);
   const res = await fetch(`${API_BASE_URL}/api/admin/cms/investor-content`, {
     method: "POST",
-    headers: makeHeaders(csrfToken, true),
+    headers: makeHeaders(token, true),
     credentials: "include",
     body: JSON.stringify(payload),
   });
@@ -270,9 +304,10 @@ export async function updateAdminInvestorContent(
   payload: Partial<InvestorContentPayload>,
   csrfToken: string | null
 ): Promise<InvestorContentItem> {
+  const token = await ensureCsrfToken(csrfToken);
   const res = await fetch(`${API_BASE_URL}/api/admin/cms/investor-content/${id}`, {
     method: "PUT",
-    headers: makeHeaders(csrfToken, true),
+    headers: makeHeaders(token, true),
     credentials: "include",
     body: JSON.stringify(payload),
   });
@@ -285,9 +320,10 @@ export async function togglePublishInvestorContent(
   isPublished: boolean,
   csrfToken: string | null
 ): Promise<InvestorContentItem> {
+  const token = await ensureCsrfToken(csrfToken);
   const res = await fetch(`${API_BASE_URL}/api/admin/cms/investor-content/${id}/publish`, {
     method: "POST",
-    headers: makeHeaders(csrfToken, true),
+    headers: makeHeaders(token, true),
     credentials: "include",
     body: JSON.stringify({ is_published: isPublished }),
   });
@@ -299,9 +335,10 @@ export async function deleteAdminInvestorContent(
   id: string,
   csrfToken: string | null
 ): Promise<void> {
+  const token = await ensureCsrfToken(csrfToken);
   const res = await fetch(`${API_BASE_URL}/api/admin/cms/investor-content/${id}`, {
     method: "DELETE",
-    headers: makeHeaders(csrfToken, true),
+    headers: makeHeaders(token, true),
     credentials: "include",
   });
   await handleCmsResponse(res);
@@ -325,9 +362,10 @@ export async function createAdminService(
   payload: ServicePayload,
   csrfToken: string | null
 ): Promise<ServiceItem> {
+  const token = await ensureCsrfToken(csrfToken);
   const res = await fetch(`${API_BASE_URL}/api/admin/cms/services`, {
     method: "POST",
-    headers: makeHeaders(csrfToken, true),
+    headers: makeHeaders(token, true),
     credentials: "include",
     body: JSON.stringify(payload),
   });
@@ -340,9 +378,10 @@ export async function updateAdminService(
   payload: Partial<ServicePayload>,
   csrfToken: string | null
 ): Promise<ServiceItem> {
+  const token = await ensureCsrfToken(csrfToken);
   const res = await fetch(`${API_BASE_URL}/api/admin/cms/services/${id}`, {
     method: "PUT",
-    headers: makeHeaders(csrfToken, true),
+    headers: makeHeaders(token, true),
     credentials: "include",
     body: JSON.stringify(payload),
   });
@@ -355,9 +394,10 @@ export async function togglePublishService(
   isActive: boolean,
   csrfToken: string | null
 ): Promise<ServiceItem> {
+  const token = await ensureCsrfToken(csrfToken);
   const res = await fetch(`${API_BASE_URL}/api/admin/cms/services/${id}/publish`, {
     method: "PATCH",
-    headers: makeHeaders(csrfToken, true),
+    headers: makeHeaders(token, true),
     credentials: "include",
     body: JSON.stringify({ is_active: isActive }),
   });
@@ -369,9 +409,10 @@ export async function deleteAdminService(
   id: string,
   csrfToken: string | null
 ): Promise<void> {
+  const token = await ensureCsrfToken(csrfToken);
   const res = await fetch(`${API_BASE_URL}/api/admin/cms/services/${id}`, {
     method: "DELETE",
-    headers: makeHeaders(csrfToken, true),
+    headers: makeHeaders(token, true),
     credentials: "include",
   });
   await handleCmsResponse(res);
@@ -395,9 +436,10 @@ export async function updateAdminCompanyProfile(
   payload: Partial<CompanySetting>,
   csrfToken: string | null
 ): Promise<CompanySetting> {
+  const token = await ensureCsrfToken(csrfToken);
   const res = await fetch(`${API_BASE_URL}/api/admin/cms/company/profile`, {
     method: "PUT",
-    headers: makeHeaders(csrfToken, true),
+    headers: makeHeaders(token, true),
     credentials: "include",
     body: JSON.stringify(payload),
   });
@@ -419,9 +461,10 @@ export async function createAdminDirector(
   payload: DirectorPayload,
   csrfToken: string | null
 ): Promise<DirectorItem> {
+  const token = await ensureCsrfToken(csrfToken);
   const res = await fetch(`${API_BASE_URL}/api/admin/cms/company/directors`, {
     method: "POST",
-    headers: makeHeaders(csrfToken, true),
+    headers: makeHeaders(token, true),
     credentials: "include",
     body: JSON.stringify(payload),
   });
@@ -434,9 +477,10 @@ export async function updateAdminDirector(
   payload: Partial<DirectorPayload>,
   csrfToken: string | null
 ): Promise<DirectorItem> {
+  const token = await ensureCsrfToken(csrfToken);
   const res = await fetch(`${API_BASE_URL}/api/admin/cms/company/directors/${id}`, {
     method: "PUT",
-    headers: makeHeaders(csrfToken, true),
+    headers: makeHeaders(token, true),
     credentials: "include",
     body: JSON.stringify(payload),
   });
@@ -448,9 +492,10 @@ export async function deleteAdminDirector(
   id: string,
   csrfToken: string | null
 ): Promise<void> {
+  const token = await ensureCsrfToken(csrfToken);
   const res = await fetch(`${API_BASE_URL}/api/admin/cms/company/directors/${id}`, {
     method: "DELETE",
-    headers: makeHeaders(csrfToken, true),
+    headers: makeHeaders(token, true),
     credentials: "include",
   });
   await handleCmsResponse(res);
@@ -571,9 +616,10 @@ export async function updateAdminInvestorCommentStatus(
   },
   csrfToken: string | null
 ): Promise<AdminInvestorCommentItem> {
+  const token = await ensureCsrfToken(csrfToken);
   const res = await fetch(`${API_BASE_URL}/api/admin/cms/investor-comments/${commentId}/status`, {
     method: "PATCH",
-    headers: makeHeaders(csrfToken, true),
+    headers: makeHeaders(token, true),
     credentials: "include",
     body: JSON.stringify(payload),
   });
@@ -669,11 +715,10 @@ export interface InvestorDividendPayload {
 }
 
 export async function fetchAdminInvestors(
-  search?: string,
+  _search?: string,
   csrfToken?: string | null
 ): Promise<InvestorOptionItem[]> {
-  const q = search ? `?search=${encodeURIComponent(search.trim())}` : "";
-  const res = await fetch(`${API_BASE_URL}/api/admin/cms/investors${q}`, {
+  const res = await fetch(`${API_BASE_URL}/api/admin/portal-users`, {
     headers: makeHeaders(csrfToken, false),
     credentials: "include",
   });
@@ -698,9 +743,10 @@ export async function createAdminInvestorKitDocument(
   payload: InvestorKitDocumentPayload,
   csrfToken: string | null
 ): Promise<InvestorKitDocumentItem> {
+  const token = await ensureCsrfToken(csrfToken);
   const res = await fetch(`${API_BASE_URL}/api/admin/cms/investors/${investorId}/kit-documents`, {
     method: "POST",
-    headers: makeHeaders(csrfToken, true),
+    headers: makeHeaders(token, true),
     credentials: "include",
     body: JSON.stringify(payload),
   });
@@ -713,9 +759,10 @@ export async function updateAdminInvestorKitDocument(
   payload: Partial<InvestorKitDocumentPayload>,
   csrfToken: string | null
 ): Promise<InvestorKitDocumentItem> {
+  const token = await ensureCsrfToken(csrfToken);
   const res = await fetch(`${API_BASE_URL}/api/admin/cms/kit-documents/${id}`, {
     method: "PUT",
-    headers: makeHeaders(csrfToken, true),
+    headers: makeHeaders(token, true),
     credentials: "include",
     body: JSON.stringify(payload),
   });
@@ -727,9 +774,10 @@ export async function deleteAdminInvestorKitDocument(
   id: string,
   csrfToken: string | null
 ): Promise<void> {
+  const token = await ensureCsrfToken(csrfToken);
   const res = await fetch(`${API_BASE_URL}/api/admin/cms/kit-documents/${id}`, {
     method: "DELETE",
-    headers: makeHeaders(csrfToken, true),
+    headers: makeHeaders(token, true),
     credentials: "include",
   });
   await handleCmsResponse(res);
@@ -739,10 +787,12 @@ export async function togglePublishInvestorKitDocument(
   id: string,
   csrfToken: string | null
 ): Promise<InvestorKitDocumentItem> {
+  const token = await ensureCsrfToken(csrfToken);
   const res = await fetch(`${API_BASE_URL}/api/admin/cms/kit-documents/${id}/publish`, {
     method: "PATCH",
-    headers: makeHeaders(csrfToken, true),
+    headers: makeHeaders(token, true),
     credentials: "include",
+    body: JSON.stringify({}),
   });
   const env = (await handleCmsResponse(res)) as { data: InvestorKitDocumentItem };
   return env.data;
@@ -765,9 +815,10 @@ export async function createAdminInvestorDividend(
   payload: InvestorDividendPayload,
   csrfToken: string | null
 ): Promise<InvestorDividendItem> {
+  const token = await ensureCsrfToken(csrfToken);
   const res = await fetch(`${API_BASE_URL}/api/admin/cms/investors/${investorId}/dividends`, {
     method: "POST",
-    headers: makeHeaders(csrfToken, true),
+    headers: makeHeaders(token, true),
     credentials: "include",
     body: JSON.stringify(payload),
   });
@@ -780,9 +831,10 @@ export async function updateAdminInvestorDividend(
   payload: Partial<InvestorDividendPayload>,
   csrfToken: string | null
 ): Promise<InvestorDividendItem> {
+  const token = await ensureCsrfToken(csrfToken);
   const res = await fetch(`${API_BASE_URL}/api/admin/cms/dividends/${id}`, {
     method: "PUT",
-    headers: makeHeaders(csrfToken, true),
+    headers: makeHeaders(token, true),
     credentials: "include",
     body: JSON.stringify(payload),
   });
@@ -794,9 +846,10 @@ export async function deleteAdminInvestorDividend(
   id: string,
   csrfToken: string | null
 ): Promise<void> {
+  const token = await ensureCsrfToken(csrfToken);
   const res = await fetch(`${API_BASE_URL}/api/admin/cms/dividends/${id}`, {
     method: "DELETE",
-    headers: makeHeaders(csrfToken, true),
+    headers: makeHeaders(token, true),
     credentials: "include",
   });
   await handleCmsResponse(res);
@@ -806,10 +859,12 @@ export async function togglePublishInvestorDividend(
   id: string,
   csrfToken: string | null
 ): Promise<InvestorDividendItem> {
+  const token = await ensureCsrfToken(csrfToken);
   const res = await fetch(`${API_BASE_URL}/api/admin/cms/dividends/${id}/publish`, {
     method: "PATCH",
-    headers: makeHeaders(csrfToken, true),
+    headers: makeHeaders(token, true),
     credentials: "include",
+    body: JSON.stringify({}),
   });
   const env = (await handleCmsResponse(res)) as { data: InvestorDividendItem };
   return env.data;
@@ -859,6 +914,7 @@ export async function uploadAdminInvestorKitDocumentFile(
   },
   csrfToken: string | null
 ): Promise<InvestorKitDocumentItem> {
+  const token = await ensureCsrfToken(csrfToken);
   const q = new URLSearchParams();
   q.set("title", meta.title.trim());
   q.set("filename", file.name);
@@ -873,8 +929,8 @@ export async function uploadAdminInvestorKitDocumentFile(
     Accept: "application/json",
     "Content-Type": "application/pdf",
   };
-  if (csrfToken) {
-    headers["X-CSRF-Token"] = csrfToken;
+  if (token) {
+    headers["X-CSRF-Token"] = token;
   }
 
   const res = await fetch(
@@ -895,13 +951,14 @@ export async function replaceAdminInvestorKitDocumentFile(
   file: File,
   csrfToken: string | null
 ): Promise<InvestorKitDocumentItem> {
+  const token = await ensureCsrfToken(csrfToken);
   const q = new URLSearchParams({ filename: file.name });
   const headers: Record<string, string> = {
     Accept: "application/json",
     "Content-Type": "application/pdf",
   };
-  if (csrfToken) {
-    headers["X-CSRF-Token"] = csrfToken;
+  if (token) {
+    headers["X-CSRF-Token"] = token;
   }
 
   const res = await fetch(
@@ -922,13 +979,14 @@ export async function uploadAdminInvestorDividendDocument(
   file: File,
   csrfToken: string | null
 ): Promise<InvestorDividendItem> {
+  const token = await ensureCsrfToken(csrfToken);
   const q = new URLSearchParams({ filename: file.name });
   const headers: Record<string, string> = {
     Accept: "application/json",
     "Content-Type": "application/pdf",
   };
-  if (csrfToken) {
-    headers["X-CSRF-Token"] = csrfToken;
+  if (token) {
+    headers["X-CSRF-Token"] = token;
   }
 
   const res = await fetch(
@@ -948,11 +1006,12 @@ export async function detachAdminInvestorDividendDocument(
   dividendId: string,
   csrfToken: string | null
 ): Promise<InvestorDividendItem> {
+  const token = await ensureCsrfToken(csrfToken);
   const headers: Record<string, string> = {
     Accept: "application/json",
   };
-  if (csrfToken) {
-    headers["X-CSRF-Token"] = csrfToken;
+  if (token) {
+    headers["X-CSRF-Token"] = token;
   }
 
   const res = await fetch(
@@ -983,13 +1042,14 @@ export async function uploadAdminMediaFile(
   file: File,
   csrfToken: string | null
 ): Promise<AdminMediaUploadResult> {
+  const token = await ensureCsrfToken(csrfToken);
   const q = new URLSearchParams({ filename: file.name });
   const headers: Record<string, string> = {
     Accept: "application/json",
     "Content-Type": file.type || "application/octet-stream",
   };
-  if (csrfToken) {
-    headers["X-CSRF-Token"] = csrfToken;
+  if (token) {
+    headers["X-CSRF-Token"] = token;
   }
 
   const res = await fetch(
@@ -1013,13 +1073,14 @@ export async function uploadAdminCompanyProfilePdf(
   file: File,
   csrfToken: string | null
 ): Promise<CompanySetting> {
+  const token = await ensureCsrfToken(csrfToken);
   const q = new URLSearchParams({ filename: file.name });
   const headers: Record<string, string> = {
     Accept: "application/json",
     "Content-Type": "application/pdf",
   };
-  if (csrfToken) {
-    headers["X-CSRF-Token"] = csrfToken;
+  if (token) {
+    headers["X-CSRF-Token"] = token;
   }
 
   const res = await fetch(
@@ -1038,11 +1099,12 @@ export async function uploadAdminCompanyProfilePdf(
 export async function detachAdminCompanyProfilePdf(
   csrfToken: string | null
 ): Promise<CompanySetting> {
+  const token = await ensureCsrfToken(csrfToken);
   const headers: Record<string, string> = {
     Accept: "application/json",
   };
-  if (csrfToken) {
-    headers["X-CSRF-Token"] = csrfToken;
+  if (token) {
+    headers["X-CSRF-Token"] = token;
   }
 
   const res = await fetch(
@@ -1066,13 +1128,14 @@ export async function uploadAdminDirectorPhoto(
   file: File,
   csrfToken: string | null
 ): Promise<DirectorItem> {
+  const token = await ensureCsrfToken(csrfToken);
   const q = new URLSearchParams({ filename: file.name });
   const headers: Record<string, string> = {
     Accept: "application/json",
     "Content-Type": file.type || "application/octet-stream",
   };
-  if (csrfToken) {
-    headers["X-CSRF-Token"] = csrfToken;
+  if (token) {
+    headers["X-CSRF-Token"] = token;
   }
 
   const res = await fetch(
@@ -1092,11 +1155,12 @@ export async function detachAdminDirectorPhoto(
   directorId: string,
   csrfToken: string | null
 ): Promise<DirectorItem> {
+  const token = await ensureCsrfToken(csrfToken);
   const headers: Record<string, string> = {
     Accept: "application/json",
   };
-  if (csrfToken) {
-    headers["X-CSRF-Token"] = csrfToken;
+  if (token) {
+    headers["X-CSRF-Token"] = token;
   }
 
   const res = await fetch(
@@ -1134,12 +1198,13 @@ export async function uploadAdminInvestorContentDocument(
     filename: file.name,
     is_private: String(isPrivate),
   });
+  const token = await ensureCsrfToken(options?.csrfToken ?? null);
   const headers: Record<string, string> = {
     Accept: "application/json",
     "Content-Type": "application/pdf",
   };
-  if (options?.csrfToken) {
-    headers["X-CSRF-Token"] = options.csrfToken;
+  if (token) {
+    headers["X-CSRF-Token"] = token;
   }
 
   const res = await fetch(
@@ -1159,11 +1224,12 @@ export async function detachAdminInvestorContentDocument(
   id: string,
   csrfToken: string | null
 ): Promise<InvestorContentItem> {
+  const token = await ensureCsrfToken(csrfToken);
   const headers: Record<string, string> = {
     Accept: "application/json",
   };
-  if (csrfToken) {
-    headers["X-CSRF-Token"] = csrfToken;
+  if (token) {
+    headers["X-CSRF-Token"] = token;
   }
 
   const res = await fetch(
@@ -1183,12 +1249,13 @@ export async function changeAdminInvestorContentVisibility(
   isPrivate: boolean,
   csrfToken: string | null
 ): Promise<InvestorContentItem> {
+  const token = await ensureCsrfToken(csrfToken);
   const headers: Record<string, string> = {
     Accept: "application/json",
     "Content-Type": "application/json",
   };
-  if (csrfToken) {
-    headers["X-CSRF-Token"] = csrfToken;
+  if (token) {
+    headers["X-CSRF-Token"] = token;
   }
 
   const res = await fetch(

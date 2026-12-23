@@ -1,38 +1,30 @@
 import { NextResponse } from "next/server";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { requirePortalUser } from "@/lib/portal-auth";
+import {
+  upsertInvestorAlertPreferences,
+  getInvestorAlertPreferences,
+} from "./queries";
 
 export async function POST(request: Request) {
+  const auth = await requirePortalUser("INVESTOR");
+  if ("error" in auth) return auth.error;
+
   try {
     const body = await request.json();
-    const { email, publications, consent } = body;
-
-    if (!email || typeof email !== "string" || !email.includes("@")) {
-      return NextResponse.json({ error: "Please provide a valid email address." }, { status: 422 });
-    }
+    const { publications, consent } = body;
 
     if (!consent) {
       return NextResponse.json({ error: "Consent to the Privacy Notice is required." }, { status: 400 });
     }
 
-    const pubArray = Array.isArray(publications) ? publications : [];
-    const normalizedEmail = email.trim().toLowerCase();
-    const payload = {
-      email: normalizedEmail,
-      disclosure: pubArray.includes("disclosure"),
-      financial_statement: pubArray.includes("financial_statement"),
-      annual_report: pubArray.includes("annual_report"),
-      announcements: pubArray.includes("announcements"),
-      consent: Boolean(consent),
-      updated_at: new Date().toISOString(),
-    };
+    const investorId = auth.profile.id;
+    const email = String(auth.profile.email ?? "").trim().toLowerCase();
 
-    const admin = createSupabaseAdminClient();
-    const { data, error } = await admin
-      .from("investor_alert_preferences")
-      .upsert(payload, { onConflict: "email" })
-      .select()
-      .single();
+    const { data, error } = await upsertInvestorAlertPreferences(auth.supabase, investorId, {
+      email,
+      publications,
+      consent,
+    });
 
     if (error) {
       return NextResponse.json({ error: "Failed to update alert preferences." }, { status: 500 });
@@ -40,7 +32,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       success: true,
-      message: `Alert preferences saved successfully for ${normalizedEmail}.`,
+      message: `Alert preferences saved successfully for ${email}.`,
       data,
     });
   } catch (e: unknown) {
@@ -50,22 +42,12 @@ export async function POST(request: Request) {
 }
 
 export async function GET() {
+  const auth = await requirePortalUser("INVESTOR");
+  if ("error" in auth) return auth.error;
+
   try {
-    const supabase = await createSupabaseServerClient();
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser();
-
-    if (authErr || !user?.email) {
-      return NextResponse.json({ error: "Authentication required." }, { status: 401 });
-    }
-
-    const { data, error } = await supabase
-      .from("investor_alert_preferences")
-      .select("*")
-      .eq("email", user.email.toLowerCase())
-      .maybeSingle();
+    const investorId = auth.profile.id;
+    const { data, error } = await getInvestorAlertPreferences(auth.supabase, investorId);
 
     if (error) {
       return NextResponse.json({ error: "Failed to fetch preferences" }, { status: 500 });

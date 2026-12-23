@@ -1,16 +1,16 @@
 import { NextResponse } from "next/server";
-import { requirePortalUser } from "@/lib/portal-auth";
+import { requirePortalUser } from "../../../../../lib/portal-auth";
+import { getInvestorOverview } from "./queries";
 
 export async function GET() {
   const auth = await requirePortalUser("INVESTOR");
   if ("error" in auth) return auth.error;
 
-  const [investments, dividends, documents, updates] = await Promise.all([
-    auth.supabase.from("investments").select("id, reference_number, division_id, amount, currency, invested_on, status, summary, created_at"),
-    auth.supabase.from("investor_dividends").select("id, financial_year, period, dividend_rate, gross_amount, net_amount, currency, status, payment_date"),
-    auth.supabase.from("investor_documents").select("id, title, category, original_filename, size_bytes, published_at"),
-    auth.supabase.from("investor_updates").select("id, title, body, published_at").order("published_at", { ascending: false }),
-  ]);
+  if (!auth.profile?.id) {
+    return NextResponse.json({ detail: "Account inactive or unauthorized." }, { status: 403 });
+  }
+
+  const { investments, dividends, documents, updates } = await getInvestorOverview(auth.supabase, auth.profile.id);
 
   if (investments.error || dividends.error || documents.error || updates.error) {
     return NextResponse.json({ detail: "Failed to load investor overview." }, { status: 500 });

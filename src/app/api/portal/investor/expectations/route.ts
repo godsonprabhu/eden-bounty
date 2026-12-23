@@ -1,7 +1,7 @@
-import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requirePortalUser } from "@/lib/portal-auth";
+import { getInvestorExpectations, createInvestorExpectation } from "./queries";
 
 const ExpectationSchema = z.object({
   expected_annual_roi: z.coerce.number().min(0).max(1000).optional(),
@@ -16,10 +16,7 @@ export async function GET() {
   const auth = await requirePortalUser("INVESTOR");
   if ("error" in auth) return auth.error;
 
-  const { data, error } = await auth.supabase
-    .from("investor_expectations")
-    .select("id, expected_annual_roi, preferred_distribution_frequency, expected_investment_duration, expected_company_growth, risk_tolerance, review_status, management_response, created_at")
-    .order("created_at", { ascending: false });
+  const { data, error } = await getInvestorExpectations(auth.supabase, auth.profile.id);
 
   if (error) {
     return NextResponse.json({ detail: "Failed to load expectations." }, { status: 500 });
@@ -37,16 +34,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ detail: "Invalid expectation payload." }, { status: 422 });
     }
 
-    const { data, error } = await auth.supabase
-      .from("investor_expectations")
-      .insert({
-        id: crypto.randomUUID(),
-        investor_id: auth.user.id,
-        ...parsed.data,
-        review_status: "SUBMITTED",
-      })
-      .select("id, review_status, created_at")
-      .single();
+    const { data, error } = await createInvestorExpectation(auth.supabase, auth.profile.id, parsed.data);
 
     if (error) {
       return NextResponse.json({ detail: "Unable to submit expectation." }, { status: 400 });

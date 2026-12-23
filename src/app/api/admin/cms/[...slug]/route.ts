@@ -1,112 +1,329 @@
 import { NextResponse } from "next/server";
 import { requireAdminUser } from "@/lib/admin-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { verifyCsrfToken } from "@/lib/csrf";
+import {
+  resolveResource,
+  getResource,
+  stripServerControlledFields,
+  type CmsResourceConfig,
+} from "./resources";
 
-const TABLE_MAP: Record<string, string> = {
-  "investor-content": "investor_content",
-  services: "services",
-  "company/profile": "company_settings",
-  "company/directors": "directors",
-  "investor-comments": "investor_comments",
-  investors: "portal_users",
-  "kit-documents": "investor_kit_documents",
-  dividends: "investor_dividends",
-};
+// ----------------------------------------------------------------------
+// Authorization
+// ----------------------------------------------------------------------
 
-function resolveResource(slug: string[]) {
-  if (slug[0] === "company" && slug[1] && TABLE_MAP[`company/${slug[1]}`]) {
-    return { table: TABLE_MAP[`company/${slug[1]}`], id: slug[2], action: slug[3] };
+export function checkAuthorization(
+  auth: Awaited<ReturnType<typeof requireAdminUser>>,
+  resource: CmsResourceConfig,
+): NextResponse | null {
+  if (auth.error != null) {
+    return auth.error as NextResponse;
   }
-  if (slug[0] === "investors" && slug[1] && (slug[2] === "kit-documents" || slug[2] === "dividends")) {
-    return {
-      table: TABLE_MAP[slug[2]],
-      investorId: slug[1],
-      id: slug[3],
-      action: slug[4],
-    };
+
+  const callerRole = (auth.user.app_metadata?.role as string | undefined) || "";
+  if (resource.requireSuperAdmin && callerRole !== "SUPER_ADMIN") {
+    return NextResponse.json(
+      { detail: "Super administrator access required for this resource." },
+      { status: 403 },
+    );
   }
-  const table = TABLE_MAP[slug[0]];
-  return table ? { table, id: slug[1], action: slug[2] } : null;
+
+  return null;
 }
 
-export async function GET(request: Request, context: { params: Promise<{ slug: string[] }> }) {
+// ----------------------------------------------------------------------
+// Response helpers
+// ----------------------------------------------------------------------
+
+function notFound(detail = "Not found") {
+  return NextResponse.json({ detail }, { status: 404 });
+}
+
+function badRequest(detail: string) {
+  return NextResponse.json({ detail }, { status: 400 });
+}
+
+function unprocessable(detail: string) {
+  return NextResponse.json({ detail }, { status: 422 });
+}
+
+// ----------------------------------------------------------------------
+// GET (read-only, no CSRF required)
+// ----------------------------------------------------------------------
+
+export async function GET(
+  request: Request,
+  context: { params: Promise<{ slug: string[] }> },
+) {
   const auth = await requireAdminUser();
-  if (auth.error) return auth.error;
+  if ("error" in auth) return auth.error;
 
   const { slug } = await context.params;
   const resolved = resolveResource(slug);
-  if (!resolved) return NextResponse.json({ detail: "Not found" }, { status: 404 });
+  if (!resolved) return notFound();
+
+  const resource = getResource(resolved.table);
+  if (!resource) return notFound();
+
+  const authz = checkAuthorization(auth, resource);
+  if (authz) return authz;
 
   const admin = createSupabaseAdminClient();
-  let query = admin.from(resolved.table).select("*");
-  if (resolved.investorId) query = query.eq("investor_id", resolved.investorId);
-  if (resolved.id) query = query.eq("id", resolved.id);
-  if (resolved.table === "portal_users") query = query.eq("role", "INVESTOR");
+  let query = admin.from(resource.table).select(resource.getColumns.join(", "));
+
+  if (resolved.investorId) {
+    query = query.eq("investor_id", resolved.investorId);
+  }
+  if (resolved.id) {
+    query = query.eq(resource.idColumn, resolved.id);
+  }
 
   const { data, error } = await query;
-  if (error) return NextResponse.json({ detail: error.message }, { status: 500 });
+  if (error) return badRequest(error.message);
 
-  return NextResponse.json({ data: resolved.id ? data?.[0] ?? null : data });
+  return NextResponse.json({
+    data: resolved.id ? (data?.[0] ?? null) : (data ?? []),
+  });
 }
 
-export async function POST(request: Request, context: { params: Promise<{ slug: string[] }> }) {
+// ----------------------------------------------------------------------
+// POST (create or action)
+// ----------------------------------------------------------------------
+
+export async function POST(
+  request: Request,
+  context: { params: Promise<{ slug: string[] }> },
+) {
   const auth = await requireAdminUser();
-  if (auth.error) return auth.error;
+  if ("error" in auth) return auth.error;
+
+  const csrf = verifyCsrfToken(request);
+  if (csrf) return csrf;
 
   const { slug } = await context.params;
   const resolved = resolveResource(slug);
-  if (!resolved) return NextResponse.json({ detail: "Not found" }, { status: 404 });
+  if (!resolved) return notFound();
 
-  const admin = createSupabaseAdminClient();
-  if (resolved.id && resolved.action === "publish") {
+  const resource = getResource(resolved.table);
+  if (!resource) return notFound();
+
+  const authz = checkAuthorization(auth, resource);
+  if (authz) return authz;
+
+  // Publish action
+  if (resolved.action === "publish" && resolved.id) {
+    const body = await request.json().catch(() => ({}));
+    const isPublished = body?.is_published ?? true;
+    const admin = createSupabaseAdminClient();
+    const updatePayload: Record<string, unknown> = {
+      is_published: isPublished,
+      updated_at: new Date().toISOString(),
+    };
     const { data, error } = await admin
-      .from(resolved.table)
-      .update({ is_published: true, updated_at: new Date().toISOString() })
-      .eq("id", resolved.id)
+      .from(resource.table)
+      .update(updatePayload)
+      .eq(resource.idColumn, resolved.id)
       .select()
       .single();
-    if (error) return NextResponse.json({ detail: error.message }, { status: 500 });
-    return NextResponse.json({ data });
+    if (error) return badRequest(error.message);
+    return NextResponse.json({ data }, { status: 200 });
   }
 
+  // Create
   const body = await request.json().catch(() => ({}));
-  const payload = resolved.investorId ? { ...body, investor_id: resolved.investorId } : body;
-  const { data, error } = await admin.from(resolved.table).insert(payload).select().single();
-  if (error) return NextResponse.json({ detail: error.message }, { status: 400 });
+  const parsed = resource.insertSchema.safeParse(stripServerControlledFields(body));
+  if (!parsed.success) {
+    return unprocessable("Invalid payload.");
+  }
+
+  const insertPayload: Record<string, unknown> = {
+    ...(parsed.data as Record<string, unknown>),
+  };
+  if (resolved.investorId) {
+    insertPayload.investor_id = resolved.investorId;
+  }
+
+  const admin = createSupabaseAdminClient();
+  const { data, error } = await admin
+    .from(resource.table)
+    .insert(insertPayload)
+    .select()
+    .single();
+  if (error) return badRequest(error.message);
 
   return NextResponse.json({ data }, { status: 201 });
 }
 
-export async function PATCH(request: Request, context: { params: Promise<{ slug: string[] }> }) {
-  const auth = await requireAdminUser();
-  if (auth.error) return auth.error;
+// ----------------------------------------------------------------------
+// PUT (full/partial update, matches frontend PUT calls)
+// ----------------------------------------------------------------------
 
-  const { slug } = await context.params;
-  const resolved = resolveResource(slug);
-  if (!resolved) return NextResponse.json({ detail: "Not found" }, { status: 404 });
-
-  const body = await request.json().catch(() => ({}));
-  const admin = createSupabaseAdminClient();
-  let query = admin.from(resolved.table).update({ ...body, updated_at: new Date().toISOString() });
-  if (resolved.id) query = query.eq("id", resolved.id);
-
-  const { data, error } = await query.select().single();
-  if (error) return NextResponse.json({ detail: error.message }, { status: 400 });
-
-  return NextResponse.json({ data });
+export async function PUT(
+  request: Request,
+  context: { params: Promise<{ slug: string[] }> },
+) {
+  return PATCH(request, context);
 }
 
-export async function DELETE(_request: Request, context: { params: Promise<{ slug: string[] }> }) {
+// ----------------------------------------------------------------------
+// PATCH (partial update or special action)
+// ----------------------------------------------------------------------
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ slug: string[] }> },
+) {
   const auth = await requireAdminUser();
-  if (auth.error) return auth.error;
+  if ("error" in auth) return auth.error;
+
+  const csrf = verifyCsrfToken(request);
+  if (csrf) return csrf;
 
   const { slug } = await context.params;
   const resolved = resolveResource(slug);
-  if (!resolved || !resolved.id) return NextResponse.json({ detail: "Not found" }, { status: 404 });
+  if (!resolved) return notFound();
+
+  const resource = getResource(resolved.table);
+  if (!resource) return notFound();
+
+  const authz = checkAuthorization(auth, resource);
+  if (authz) return authz;
+
+  if (!resolved.id) {
+    return badRequest("Record ID is required for update.");
+  }
+
+  // Special action: publish
+  if (resolved.action === "publish") {
+    const body = await request.json().catch(() => ({}));
+    const admin = createSupabaseAdminClient();
+    const updatePayload: Record<string, unknown> = { updated_at: new Date().toISOString() };
+
+    if (typeof body?.is_published === "boolean") {
+      updatePayload.is_published = body.is_published;
+    } else if (typeof body?.is_active === "boolean") {
+      updatePayload.is_active = body.is_active;
+    } else {
+      updatePayload.is_published = true;
+    }
+
+    const { data, error } = await admin
+      .from(resource.table)
+      .update(updatePayload)
+      .eq(resource.idColumn, resolved.id)
+      .select()
+      .single();
+    if (error) return badRequest(error.message);
+    return NextResponse.json({ data }, { status: 200 });
+  }
+
+  // Special action: visibility (investor-content)
+  if (resolved.action === "visibility" && resolved.table === "investor_content") {
+    const body = await request.json().catch(() => ({}));
+    if (typeof body?.is_private !== "boolean") {
+      return unprocessable("is_private is required for visibility update.");
+    }
+    const admin = createSupabaseAdminClient();
+    const { data, error } = await admin
+      .from(resource.table)
+      .update({ is_private: body.is_private, updated_at: new Date().toISOString() })
+      .eq(resource.idColumn, resolved.id)
+      .select()
+      .single();
+    if (error) return badRequest(error.message);
+    return NextResponse.json({ data }, { status: 200 });
+  }
+
+  // Special action: status (investor-comments)
+  if (resolved.action === "status" && resolved.table === "investor_comments") {
+    const body = await request.json().catch(() => ({}));
+    const statusUpdate: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    if (typeof body?.status === "string") {
+      statusUpdate.status = body.status;
+    }
+    if (body?.admin_notes !== undefined) {
+      statusUpdate.admin_notes = body.admin_notes;
+    }
+    if (Object.keys(statusUpdate).length <= 2) {
+      return unprocessable("status or admin_notes is required.");
+    }
+    const admin = createSupabaseAdminClient();
+    const { data, error } = await admin
+      .from(resource.table)
+      .update(statusUpdate)
+      .eq(resource.idColumn, resolved.id)
+      .select()
+      .single();
+    if (error) return badRequest(error.message);
+    return NextResponse.json({ data }, { status: 200 });
+  }
+
+  // Standard field update
+  const body = await request.json().catch(() => ({}));
+  const parsed = resource.updateSchema.safeParse(stripServerControlledFields(body));
+  if (!parsed.success) {
+    return unprocessable("Invalid payload.");
+  }
+
+  const updatePayload: Record<string, unknown> = {
+    ...(parsed.data as Record<string, unknown>),
+    updated_at: new Date().toISOString(),
+  };
+
+  if (resource.investorScoped && resolved.investorId) {
+    updatePayload.investor_id = resolved.investorId;
+  }
 
   const admin = createSupabaseAdminClient();
-  const { error } = await admin.from(resolved.table).delete().eq("id", resolved.id);
-  if (error) return NextResponse.json({ detail: error.message }, { status: 400 });
+  const { data, error } = await admin
+    .from(resource.table)
+    .update(updatePayload)
+    .eq(resource.idColumn, resolved.id)
+    .select()
+    .single();
+  if (error) return badRequest(error.message);
 
-  return NextResponse.json({ success: true });
+  return NextResponse.json({ data }, { status: 200 });
+}
+
+// ----------------------------------------------------------------------
+// DELETE
+// ----------------------------------------------------------------------
+
+export async function DELETE(
+  request: Request,
+  context: { params: Promise<{ slug: string[] }> },
+) {
+  const auth = await requireAdminUser();
+  if ("error" in auth) return auth.error;
+
+  const csrf = verifyCsrfToken(request);
+  if (csrf) return csrf;
+
+  const { slug } = await context.params;
+  const resolved = resolveResource(slug);
+  if (!resolved || !resolved.id) return notFound();
+
+  const resource = getResource(resolved.table);
+  if (!resource) return notFound();
+
+  const authz = checkAuthorization(auth, resource);
+  if (authz) return authz;
+
+  if (!resource.deletable) {
+    return NextResponse.json(
+      { detail: "Deletion is not supported for this resource." },
+      { status: 403 },
+    );
+  }
+
+  const admin = createSupabaseAdminClient();
+  const { error } = await admin
+    .from(resource.table)
+    .delete()
+    .eq(resource.idColumn, resolved.id);
+  if (error) return badRequest(error.message);
+
+  return NextResponse.json({ success: true }, { status: 200 });
 }

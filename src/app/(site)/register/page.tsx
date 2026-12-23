@@ -206,7 +206,6 @@ function RegisterForm() {
             Register a customer account for commercial trade enquiries, RFQ submissions, and purchase orders.
           </p>
 
-          {/* Enterprise SSO / Continue with Google (Customer only) */}
           <div className="space-y-2">
           </div>
 

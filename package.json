@@ -36,6 +36,7 @@
     "eslint": "^9.0.0",
     "eslint-config-next": "^16.4.0",
     "postcss": "^8.4.38",
+    "supabase": "^3.8.0",
     "tailwindcss": "^4.0.0",
     "typescript": "^5.4.0"
   }
