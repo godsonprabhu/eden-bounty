@@ -17,7 +17,7 @@ export async function GET(request: Request) {
   const admin = createSupabaseAdminClient();
   let query = admin
     .from("admin_users")
-    .select("id, email, first_name, last_name, is_active, created_at, updated_at")
+    .select("id, email, first_name, last_name, is_active, created_at, updated_at, admin_user_roles(role_id)")
     .order("created_at", { ascending: false });
 
   if (!includeInactive) {
@@ -29,7 +29,20 @@ export async function GET(request: Request) {
     return NextResponse.json({ detail: "Failed to load administrators." }, { status: 500 });
   }
 
-  return NextResponse.json({ data: data ?? [] });
+  const rows = (data ?? []).map((row: Record<string, unknown>) => ({
+    id: row.id,
+    email: row.email,
+    first_name: row.first_name,
+    last_name: row.last_name,
+    is_active: row.is_active,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    roles: Array.isArray(row.admin_user_roles)
+      ? row.admin_user_roles.map((r: { role_id: string }) => r.role_id)
+      : [],
+  }));
+
+  return NextResponse.json({ data: rows });
 }
 
 import { z } from "zod";

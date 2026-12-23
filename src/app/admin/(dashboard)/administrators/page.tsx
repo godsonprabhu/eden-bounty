@@ -173,7 +173,7 @@ export default function AdministratorsDirectoryPage() {
               <tbody className="divide-y divide-line">
                 {filteredAdmins.map((admin) => {
                   const isSelf = admin.email === user?.email;
-                  const isSuper = admin.roles.includes("SUPER_ADMIN");
+                  const isSuper = (admin.roles ?? []).includes("SUPER_ADMIN");
                   const isActive = admin.is_active !== false;
 
                   return (

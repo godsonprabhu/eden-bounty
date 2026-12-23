@@ -123,20 +123,20 @@ export const investorContentResource: CmsResourceConfig = {
   table: "investor_content",
   idColumn: "id",
   getColumns: [
-    "id", "section", "title", "financial_year", "fiscal_year", "category", "description",
+    "id", "section", "title", "financial_year", "category", "description",
     "subtitle", "quarter", "metrics", "agenda", "event_date", "published_date",
     "effective_date", "priority", "status", "is_published", "document_url",
     "document_filename", "document_size", "cover_image_url", "display_order",
     "is_private", "migration_status", "has_document", "published_at", "created_at", "updated_at",
   ],
   insertableFields: [
-    "section", "title", "financial_year", "fiscal_year", "category", "description",
+    "section", "title", "financial_year", "category", "description",
     "subtitle", "quarter", "metrics", "agenda", "event_date", "published_date",
     "effective_date", "priority", "status", "is_published", "document_url",
     "document_filename", "document_size", "cover_image_url", "display_order", "is_private",
   ],
   updatableFields: [
-    "section", "title", "financial_year", "fiscal_year", "category", "description",
+    "section", "title", "financial_year", "category", "description",
     "subtitle", "quarter", "metrics", "agenda", "event_date", "published_date",
     "effective_date", "priority", "status", "is_published", "document_url",
     "document_filename", "document_size", "cover_image_url", "display_order", "is_private",
