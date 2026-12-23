@@ -35,6 +35,9 @@ jobs:
           set -euo pipefail
           umask 077
 
+          test -n "${SUPABASE_DB_URL:-}" || { echo "ERROR: SUPABASE_DB_URL secret is missing or empty"; exit 1; }
+          test -n "${BACKUP_GPG_PASSPHRASE:-}" || { echo "ERROR: BACKUP_GPG_PASSPHRASE secret is missing or empty"; exit 1; }
+
           TS="$(date -u +%Y%m%d_%H%M%S)"
           BACKUP_FILE="eden_bounty_${TS}.dump.gpg"
           SHA_FILE="${BACKUP_FILE}.sha256"
@@ -63,6 +66,11 @@ jobs:
           R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
         run: |
           set -euo pipefail
+          test -n "${AWS_ACCESS_KEY_ID:-}" || { echo "ERROR: R2_ACCESS_KEY_ID secret is missing or empty"; exit 1; }
+          test -n "${AWS_SECRET_ACCESS_KEY:-}" || { echo "ERROR: R2_SECRET_ACCESS_KEY secret is missing or empty"; exit 1; }
+          test -n "${R2_ACCOUNT_ID:-}" || { echo "ERROR: R2_ACCOUNT_ID secret is missing or empty"; exit 1; }
+          test -n "${R2_BUCKET_NAME:-}" || { echo "ERROR: R2_BUCKET_NAME secret is missing or empty"; exit 1; }
+
           ENDPOINT="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
 
           aws s3 cp "$BACKUP_FILE" "s3://${R2_BUCKET_NAME}/daily/${BACKUP_FILE}" --endpoint-url "$ENDPOINT"
