@@ -24,7 +24,11 @@ export async function POST(_request: Request, context: { params: Promise<{ user_
   }
 
   const admin = createSupabaseAdminClient();
-  const purpose = profile.last_login_at ? "recovery" : "invite";
+  const { data: authUserResult, error: authUserError } = await admin.auth.admin.getUserById(user_id);
+  if (authUserError || !authUserResult.user) {
+    return NextResponse.json({ detail: "Unable to verify the account's invitation state." }, { status: 502 });
+  }
+  const purpose = authUserResult.user.confirmed_at ? "recovery" : "invite";
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.edenbounty.org";
   const { data, error } = await admin.auth.admin.generateLink({
     type: purpose,
