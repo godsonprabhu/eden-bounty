@@ -106,3 +106,115 @@ jobs:
           DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/eden_bounty_ci_app
           TEST_DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/eden_bounty_test
         run: pytest -q
+
+  staging-auth-integration:
+    name: Staging Supabase Auth lifecycle
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SUPABASE_URL: https://xadfcofjbakeuohrivda.supabase.co
+      SUPABASE_ANON_KEY: ${{ secrets.STAGING_SUPABASE_ANON_KEY }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.STAGING_SUPABASE_SERVICE_ROLE_KEY }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify staging credentials are configured
+        run: |
+          test -n "$SUPABASE_ANON_KEY" || { echo "Missing STAGING_SUPABASE_ANON_KEY"; exit 1; }
+          test -n "$SUPABASE_SERVICE_ROLE_KEY" || { echo "Missing STAGING_SUPABASE_SERVICE_ROLE_KEY"; exit 1; }
+
+      - name: Exercise staging invitation, password and session lifecycle
+        run: |
+          node <<'NODE'
+          const base = process.env.SUPABASE_URL;
+          const anon = process.env.SUPABASE_ANON_KEY;
+          const service = process.env.SUPABASE_SERVICE_ROLE_KEY;
+          const email = `ci-auth-${Date.now()}-${Math.random().toString(16).slice(2)}@example.invalid`;
+          const password = `Staging-Only-${crypto.randomUUID()}-Aa9!`;
+          let userId = null;
+          let accessToken = null;
+          async function request(path, { key = anon, token = key, method = "GET", body } = {}) {
+            const response = await fetch(base + path, {
+              method,
+              headers: {
+                apikey: key,
+                Authorization: `Bearer ${token}`,
+                "Content-Type": "application/json",
+              },
+              ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+            });
+            const text = await response.text();
+            let data = {};
+            try { data = text ? JSON.parse(text) : {}; } catch {}
+            if (!response.ok) {
+              throw new Error(`${method} ${path} failed with HTTP ${response.status}`);
+            }
+            return data;
+          }
+          try {
+            const generated = await request("/auth/v1/admin/generate_link", {
+              key: service,
+              token: service,
+              method: "POST",
+              body: {
+                type: "invite",
+                email,
+                options: { data: { full_name: "Staging CI Auth Probe" } },
+              },
+            });
+            userId = generated.user?.id ?? generated.id ?? null;
+            const properties = generated.properties ?? {};
+            const tokenHash = properties.hashed_token ?? generated.hashed_token;
+            if (!userId || !tokenHash) throw new Error("Invitation generation did not return user ID and token hash");
+            console.log("PASS: staging invitation token generated");
+
+            const verified = await request("/auth/v1/verify", {
+              body: { token_hash: tokenHash, type: "invite" },
+            });
+            accessToken = verified.access_token;
+            if (!accessToken || verified.user?.id !== userId) throw new Error("Invitation token verification returned unexpected identity");
+            console.log("PASS: invitation token accepted");
+
+            const updated = await request("/auth/v1/user", {
+              token: accessToken,
+              method: "PUT",
+              body: { password },
+            });
+            if (updated.id !== userId) throw new Error("Password setup returned unexpected identity");
+            console.log("PASS: invited user password setup");
+
+            const signedIn = await request("/auth/v1/token?grant_type=password", {
+              method: "POST",
+              body: { email, password },
+            });
+            if (signedIn.user?.id !== userId || !signedIn.access_token || !signedIn.refresh_token) {
+              throw new Error("Password login returned unexpected identity or session");
+            }
+            accessToken = signedIn.access_token;
+            console.log("PASS: password login");
+
+            const refreshed = await request("/auth/v1/token?grant_type=refresh_token", {
+              method: "POST",
+              body: { refresh_token: signedIn.refresh_token },
+            });
+            if (refreshed.user?.id !== userId || !refreshed.access_token) {
+              throw new Error("Session refresh returned unexpected identity");
+            }
+            accessToken = refreshed.access_token;
+            console.log("PASS: session refresh");
+
+            await request("/auth/v1/logout", { token: accessToken, method: "POST" });
+            accessToken = null;
+            console.log("PASS: logout");
+          } finally {
+            if (userId) {
+              await request(`/auth/v1/admin/users/${userId}`, {
+                key: service,
+                token: service,
+                method: "DELETE",
+              });
+              console.log("PASS: temporary staging Auth user removed");
+            }
+          }
+          NODE
