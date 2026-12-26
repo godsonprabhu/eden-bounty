@@ -17,6 +17,7 @@ import importlib.util
 import json
 import os
 import struct
+import sys
 import subprocess
 from datetime import UTC, datetime
 from typing import Any
@@ -26,9 +27,11 @@ import pytest
 # Load Migration 0003 module statically without database execution
 # 0003 lives outside the active graph (alembic/deferred/); offline SQL is generated with the
 # tooling-only config that also loads that directory.
+BACKEND_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFERRED_ALEMBIC_INI = "alembic/deferred/alembic.deferred.ini"
-MIGRATION_PATH = os.path.abspath(
-    "backend/alembic/deferred/0003_v43_0_0_notification_claiming_and_payload.py"
+MIGRATION_PATH = os.path.join(
+    BACKEND_ROOT, "alembic", "deferred",
+    "0003_v43_0_0_notification_claiming_and_payload.py",
 )
 spec = importlib.util.spec_from_file_location("mig0003", MIGRATION_PATH)
 mig = importlib.util.module_from_spec(spec)
@@ -47,7 +50,7 @@ class TestDefect1KMSIntegration:
 
     def test_kms_sdk_absence_in_requirements(self) -> None:
         """Confirm that no approved KMS SDK is installed, documenting the prerequisite."""
-        req_path = os.path.abspath("backend/requirements.txt")
+        req_path = os.path.join(BACKEND_ROOT, "requirements.txt")
         with open(req_path, encoding="utf-8") as f:
             reqs = f.read().lower()
         assert "boto3" not in reqs
@@ -291,7 +294,7 @@ class TestDefect3OfflineManifestVerification:
     ) -> None:
         """Alembic --sql with valid manifest and verification key emits safe SQL."""
         cmd = [
-            os.path.abspath("backend/.venv/bin/alembic"),
+            sys.executable, "-m", "alembic",
             "-c",
             DEFERRED_ALEMBIC_INI,
             "upgrade",
@@ -301,14 +304,14 @@ class TestDefect3OfflineManifestVerification:
         manifest_json = json.dumps([valid_manifest_entry])
         env = dict(
             os.environ,
-            PYTHONPATH="backend",
+            PYTHONPATH=BACKEND_ROOT,
             PRECOMPUTED_PROVENANCE_MANIFEST=manifest_json,
             EB_PROVENANCE_VERIFICATION_KEY=TEST_VERIFICATION_KEY.decode("utf-8"),
         )
         res = subprocess.run(
             cmd,
             check=False,
-            cwd="backend",
+            cwd=BACKEND_ROOT,
             capture_output=True,
             text=True,
             env=env,
