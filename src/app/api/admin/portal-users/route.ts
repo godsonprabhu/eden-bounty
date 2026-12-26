@@ -137,6 +137,8 @@ export async function POST(request: Request) {
   const { data: profile, error: profileError } = await admin.from("portal_users").insert({
     id: userId,
     email,
+    password_hash: "!supabase-auth-managed",
+    auth_provider: "SUPABASE",
     role: input.role,
     full_name: input.full_name,
     company_name: input.company_name || null,
