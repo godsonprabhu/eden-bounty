@@ -10,6 +10,7 @@ const ProfileUpdate = z.object({
   company_name: z.string().trim().max(200).nullable().optional(),
   contact_number: z.string().trim().max(50).nullable().optional(),
   country: z.string().trim().max(100).nullable().optional(),
+  role: z.enum(["CUSTOMER", "INVESTOR"]).optional(),
   is_active: z.boolean().optional(),
 }).strict().refine((value) => Object.keys(value).length > 0, "At least one field is required.");
 
@@ -111,7 +112,7 @@ export async function PATCH(request: Request, context: Context) {
   }
   if (current.archived_at) return NextResponse.json({ detail: "Restore the account before editing it." }, { status: 409 });
 
-  const { is_active, ...profileFields } = parsed.data;
+  const { is_active, role, ...profileFields } = parsed.data;
   const updates = Object.fromEntries(Object.entries(profileFields).map(([key, value]) => [key, value === "" ? null : value]));
   const { data: updated, error } = await admin.from("portal_users").update({
     ...updates,
@@ -130,10 +131,10 @@ export async function PATCH(request: Request, context: Context) {
   });
   if (auditError) return NextResponse.json({ detail: "Account was updated but audit logging failed. Contact support before retrying." }, { status: 500 });
 
-  if (is_active !== undefined) {
+  if (is_active !== undefined || role !== undefined) {
     const { error: statusError } = await auth.supabase.rpc("admin_manage_portal_user", {
       p_user_id: user_id,
-      p_role: null,
+      p_role: role ?? null,
       p_is_active: is_active,
       p_archive_action: null,
     });
@@ -141,14 +142,15 @@ export async function PATCH(request: Request, context: Context) {
       return NextResponse.json({ detail: "Profile details were saved, but account status could not be changed." }, { status: 500 });
     }
 
-    const { error: authError } = await admin.auth.admin.updateUserById(user_id, {
-      ban_duration: is_active ? "none" : "876000h",
-    });
+    const authUpdate: { app_metadata?: { role: string }; ban_duration?: string } = {};
+    if (role !== undefined) authUpdate.app_metadata = { role };
+    if (is_active !== undefined) authUpdate.ban_duration = is_active ? "none" : "876000h";
+    const { error: authError } = await admin.auth.admin.updateUserById(user_id, authUpdate);
     if (authError) {
       const { error: rollbackError } = await auth.supabase.rpc("admin_manage_portal_user", {
         p_user_id: user_id,
-        p_role: null,
-        p_is_active: !is_active,
+        p_role: role === undefined ? null : current.role,
+        p_is_active: is_active === undefined ? null : !is_active,
         p_archive_action: null,
       });
       if (rollbackError) {
@@ -157,7 +159,7 @@ export async function PATCH(request: Request, context: Context) {
       return NextResponse.json({ detail: "Account status change was rolled back because Supabase Auth could not update the session restriction." }, { status: 502 });
     }
   }
-  return NextResponse.json({ success: true, data: { ...updated, ...(is_active === undefined ? {} : { is_active }) } }, { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ success: true, data: { ...updated, ...(is_active === undefined ? {} : { is_active }), ...(role === undefined ? {} : { role }) } }, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function DELETE(_request: Request, context: Context) {
