@@ -223,7 +223,7 @@ async def list_portal_users(
     if role not in PORTAL_ROLES:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="role must be CUSTOMER or INVESTOR")
     _require_role_access(admin, role)
-    stmt = select(PortalUser).where(PortalUser.role == role)
+    stmt = select(PortalUser).where(PortalUser.role == role, PortalUser.auth_provider == "LEGACY")
     if not include_archived:
         stmt = stmt.where(PortalUser.archived_at.is_(None))
     stmt = stmt.order_by(PortalUser.created_at.desc())
