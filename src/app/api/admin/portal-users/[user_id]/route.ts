@@ -15,6 +15,18 @@ const ProfileUpdate = z.object({
 
 type Context = { params: Promise<{ user_id: string }> };
 
+type DivisionRow = { id: string; code: string; name: string };
+type HasDivisionId = { division_id: string | null };
+
+async function attachDivision<T extends HasDivisionId>(rows: T[], admin: ReturnType<typeof createSupabaseAdminClient>) {
+  return Promise.all(rows.map(async (row) => {
+    if (!row.division_id) return { ...row, division: null };
+    const { data: division } = await admin.from("divisions").select("id,code,name").eq("id", row.division_id).maybeSingle();
+    const fallback: DivisionRow = { id: row.division_id, code: row.division_id, name: row.division_id };
+    return { ...row, division: division ?? fallback };
+  }));
+}
+
 function validUuid(value: string) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
@@ -60,15 +72,9 @@ export async function GET(_request: Request, context: Context) {
   const invitationPending = !!authUser && !authUser.email_confirmed_at && !authUser.confirmed_at;
   const activeToken = tokensResult.data?.[0];
   const [orders, enquiries, investments, documents] = await Promise.all([
-    Promise.all((ordersResult.data ?? []).map(async (order: any) => {
-      const { data: division } = await admin.from("divisions").select("id,code,name").eq("id", order.division_id).maybeSingle();
-      return { ...order, division: division ?? { id: order.division_id, code: order.division_id, name: order.division_id } };
-    })),
+    attachDivision(ordersResult.data ?? [], admin),
     Promise.resolve(enquiriesResult.data ?? []),
-    Promise.all((investmentsResult.data ?? []).map(async (investment: any) => {
-      const { data: division } = await admin.from("divisions").select("id,code,name").eq("id", investment.division_id).maybeSingle();
-      return { ...investment, division: division ?? { id: investment.division_id, code: investment.division_id, name: investment.division_id } };
-    })),
+    attachDivision(investmentsResult.data ?? [], admin),
     Promise.resolve(documentsResult.data ?? []),
   ]);
 
