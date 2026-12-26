@@ -9,14 +9,27 @@ const ManagePortalUserSchema = z.object({
   archive_action: z.enum(["ARCHIVE", "RESTORE"]).optional(),
 });
 
-export async function GET() {
+export async function GET(request: Request) {
   const auth = await requireAdminUser();
   if ("error" in auth) return auth.error;
 
-  const { data, error } = await auth.supabase
+  const params = new URL(request.url).searchParams;
+  const role = params.get("role");
+  if (role !== "CUSTOMER" && role !== "INVESTOR") {
+    return NextResponse.json({ detail: "A valid portal role is required." }, { status: 400 });
+  }
+  if (role === "INVESTOR" && auth.user.app_metadata?.role !== "SUPER_ADMIN") {
+    return NextResponse.json({ detail: "Forbidden." }, { status: 403 });
+  }
+  let query = auth.supabase
     .from("portal_users")
-    .select("id, email, role, full_name, company_name, country, is_active, archived_at, created_at")
+    .select("id, email, role, full_name, company_name, country, is_active, archived_at, created_at, last_login_at, locked_until")
+    .eq("role", role)
     .order("created_at", { ascending: false });
+  if (params.get("include_archived") !== "true") query = query.is("archived_at", null);
+  const search = params.get("search")?.trim();
+  if (search) query = query.or(`email.ilike.%${search}%,full_name.ilike.%${search}%,company_name.ilike.%${search}%`);
+  const { data, error } = await query;
 
   if (error) {
     return NextResponse.json({ detail: "Failed to load portal users." }, { status: 500 });
