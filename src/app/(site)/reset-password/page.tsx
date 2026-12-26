@@ -65,8 +65,8 @@ export default function ResetPasswordPage() {
           setState({ kind: "ready" });
           return;
         }
-        if (tokenHash && type === "recovery") {
-          const { error: vErr } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: "recovery" });
+        if (tokenHash && (type === "recovery" || type === "invite")) {
+          const { error: vErr } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type });
           if (vErr) throw vErr;
           setState({ kind: "ready" });
           return;
