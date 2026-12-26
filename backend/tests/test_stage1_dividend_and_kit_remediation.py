@@ -554,7 +554,7 @@ async def test_db_failure_during_replacement_preserves_old_file(db_session, asyn
     async def selective_commit(self):
         nonlocal commit_calls
         commit_calls += 1
-        if commit_calls > 1:
+        if commit_calls >= 1:
             raise RuntimeError("Simulated Database Commit Failure")
         return await original_commit(self)
 
@@ -676,7 +676,7 @@ async def test_dividend_detachment_db_failure_preserves_old_file(db_session, asy
     async def selective_commit(self):
         nonlocal commit_calls
         commit_calls += 1
-        if commit_calls > 1:
+        if commit_calls >= 1:
             raise RuntimeError("Simulated Database Commit Failure During Detach")
         return await original_commit(self)
 
