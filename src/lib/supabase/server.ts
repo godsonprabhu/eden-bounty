@@ -1,6 +1,13 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 
+/**
+ * Server-side Supabase client for Route Handlers and Server Components.
+ *
+ * Keep the cookie options supplied by @supabase/ssr. In particular, do not force
+ * HttpOnly: the Supabase browser client must be able to read/rotate its own
+ * session cookies. Authentication is still validated server-side with getUser().
+ */
 export async function createSupabaseServerClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key =
@@ -8,7 +15,7 @@ export async function createSupabaseServerClient() {
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
   if (!url || !key) {
-    throw new Error("Missing NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_ANON_KEY");
+    throw new Error("Missing NEXT_PUBLIC_SUPABASE_URL or Supabase publishable key");
   }
 
   const cookieStore = await cookies();
@@ -21,15 +28,11 @@ export async function createSupabaseServerClient() {
       setAll(cookiesToSet) {
         try {
           cookiesToSet.forEach(({ name, value, options }) => {
-            cookieStore.set(name, value, {
-              ...options,
-              httpOnly: true,
-              secure: process.env.NODE_ENV === "production",
-              sameSite: "lax",
-            });
+            cookieStore.set(name, value, options);
           });
         } catch {
-          // Called from a Server Component where setting cookies is not allowed.
+          // Server Components cannot write cookies. The proxy refreshes sessions
+          // before protected page rendering; Route Handlers can write cookies.
         }
       },
     },
