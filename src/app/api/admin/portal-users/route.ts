@@ -173,7 +173,7 @@ export async function POST(request: Request) {
       purpose: "INVITE",
       delivery: "MANUAL",
       delivery_status: "SHOWN_ONCE",
-      expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      expires_at: null,
       link: actionLink,
     },
   }, { status: 201, headers: { "Cache-Control": "no-store, private" } });
