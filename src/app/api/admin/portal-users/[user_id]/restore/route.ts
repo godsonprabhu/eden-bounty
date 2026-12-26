@@ -20,19 +20,25 @@ export async function POST(_request: Request, context: { params: Promise<{ user_
   if (!current || current.role !== "INVESTOR") return NextResponse.json({ detail: "Investor not found." }, { status: 404 });
   if (!current.archived_at) return NextResponse.json({ success: true });
 
-  const { data: updated, error } = await admin.from("portal_users").update({
-    is_active: true, archived_at: null, archived_by_admin_id: null, updated_at: new Date().toISOString(),
-  }).eq("id", user_id).not("archived_at", "is", null).select("id").maybeSingle();
-  if (error || !updated) return NextResponse.json({ detail: "Unable to restore investor." }, { status: 409 });
-
-  const { error: unbanError } = await admin.auth.admin.updateUserById(user_id, { ban_duration: "none" });
-  if (unbanError) return NextResponse.json({ detail: "Investor restored, but Auth unblocking failed. Contact support before asking the investor to sign in." }, { status: 500 });
-
-  const { error: auditError } = await admin.from("audit_logs").insert({
-    actor_admin_id: auth.user.id, actor_email: auth.user.email ?? null,
-    action: "PORTAL_INVESTOR_RESTORED", entity_table: "portal_users", entity_id: user_id,
-    old_state: current, new_state: { is_active: true, archived_at: null },
+  const { error: manageError } = await auth.supabase.rpc("admin_manage_portal_user", {
+    p_user_id: user_id,
+    p_role: null,
+    p_is_active: null,
+    p_archive_action: "RESTORE",
   });
-  if (auditError) return NextResponse.json({ detail: "Investor restored, but audit logging failed. Contact support." }, { status: 500 });
+  if (manageError) return NextResponse.json({ detail: "Unable to restore investor." }, { status: 409 });
+
+  const admin = createSupabaseAdminClient();
+  const { error: authError } = await admin.auth.admin.updateUserById(user_id, { ban_duration: "none" });
+  if (authError) {
+    const { error: rollbackError } = await auth.supabase.rpc("admin_manage_portal_user", {
+      p_user_id: user_id,
+      p_role: null,
+      p_is_active: null,
+      p_archive_action: "ARCHIVE",
+    });
+    if (rollbackError) return NextResponse.json({ detail: "Auth unblocking failed and the restore rollback also failed. Keep the account blocked until an administrator reconciles its state." }, { status: 500 });
+    return NextResponse.json({ detail: "Investor restore was rolled back because Auth unblocking failed." }, { status: 502 });
+  }
   return NextResponse.json({ success: true });
 }
