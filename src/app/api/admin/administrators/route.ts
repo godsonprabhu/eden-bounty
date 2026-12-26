@@ -17,7 +17,7 @@ export async function GET(request: Request) {
   const admin = createSupabaseAdminClient();
   let query = admin
     .from("admin_users")
-    .select("id, email, first_name, last_name, is_active, created_at, updated_at, admin_user_roles(role_id)")
+    .select("id, email, first_name, last_name, is_active, created_at, updated_at")
     .order("created_at", { ascending: false });
 
   if (!includeInactive) {
@@ -29,7 +29,28 @@ export async function GET(request: Request) {
     return NextResponse.json({ detail: "Failed to load administrators." }, { status: 500 });
   }
 
-  const rows = (data ?? []).map((row: Record<string, unknown>) => ({
+  const adminUsers = data ?? [];
+  const adminIds = adminUsers.map((row) => row.id as string);
+  const rolesByAdminId = new Map<string, string[]>();
+
+  if (adminIds.length > 0) {
+    const { data: roleRows, error: rolesError } = await admin
+      .from("admin_user_roles")
+      .select("admin_user_id, role_id")
+      .in("admin_user_id", adminIds);
+
+    if (rolesError) {
+      return NextResponse.json({ detail: "Failed to load administrator roles." }, { status: 500 });
+    }
+
+    for (const r of roleRows ?? []) {
+      const list = rolesByAdminId.get(r.admin_user_id) ?? [];
+      list.push(r.role_id);
+      rolesByAdminId.set(r.admin_user_id, list);
+    }
+  }
+
+  const rows = adminUsers.map((row) => ({
     id: row.id,
     email: row.email,
     first_name: row.first_name,
@@ -37,9 +58,7 @@ export async function GET(request: Request) {
     is_active: row.is_active,
     created_at: row.created_at,
     updated_at: row.updated_at,
-    roles: Array.isArray(row.admin_user_roles)
-      ? row.admin_user_roles.map((r: { role_id: string }) => r.role_id)
-      : [],
+    roles: rolesByAdminId.get(row.id as string) ?? [],
   }));
 
   return NextResponse.json({ data: rows });
