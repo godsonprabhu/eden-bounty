@@ -414,6 +414,8 @@ async def archive_portal_user(user_id: UUID, request: Request, db: Db, admin: Ad
     """Archives a customer or investor account without deleting historical financial or audit records."""
     user = await _get_portal_user(db, user_id)
     _require_role_access(admin, user.role)
+    if user.auth_provider == "SUPABASE":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Invitation and password links are managed by Supabase Auth for this account.")
     if user.archived_at is not None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Account is already archived")
 
@@ -558,6 +560,8 @@ async def issue_verification_link(
     production email mode, the link is dispatched via SMTP."""
     user = await _get_portal_user(db, user_id)
     _require_role_access(admin, user.role)
+    if user.auth_provider == "SUPABASE":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email verification is managed by Supabase Auth for this account.")
     if user.archived_at is not None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Restore the archived account before sending it a link")
     if not user.is_active:
