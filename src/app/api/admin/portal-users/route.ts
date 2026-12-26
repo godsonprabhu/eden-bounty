@@ -34,7 +34,12 @@ export async function GET(request: Request) {
   if (error) {
     return NextResponse.json({ detail: "Failed to load portal users." }, { status: 500 });
   }
-  return NextResponse.json({ data: data ?? [] });
+  return NextResponse.json({
+    data: (data ?? []).map((row) => ({
+      ...row,
+      invitation_pending: row.last_login_at === null,
+    })),
+  }, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function PATCH(request: Request) {
