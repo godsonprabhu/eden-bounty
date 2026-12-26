@@ -110,17 +110,25 @@ export async function POST(request: Request) {
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.edenbounty.org";
   // Create the Auth identity without sending an email. The profile and role must exist
   // before a usable invitation link is generated or exposed to an administrator.
-  const { data: created, error: createError } = await admin.auth.admin.createUser({
+  // generateLink(type=invite) creates the unconfirmed Auth identity and its invitation
+  // token without sending email. This avoids creating a user first and then trying to
+  // generate a second invite for an identity that already exists.
+  const { data: invitation, error: invitationError } = await admin.auth.admin.generateLink({
+    type: "invite",
     email,
-    email_confirm: false,
-    user_metadata: { full_name: input.full_name },
+    options: {
+      data: { full_name: input.full_name },
+      redirectTo: new URL("/reset-password", siteUrl).toString(),
+    },
   });
-  if (createError || !created.user) {
-    const duplicate = /already|registered|exists/i.test(createError?.message || "");
-    return NextResponse.json({ detail: duplicate ? "An account with this email already exists." : "Supabase could not create the authentication identity." }, { status: duplicate ? 409 : 502 });
+  const authUser = invitation?.user;
+  const actionLink = invitation?.properties?.action_link;
+  if (invitationError || !authUser || !actionLink) {
+    const duplicate = /already|registered|exists/i.test(invitationError?.message || "");
+    return NextResponse.json({ detail: duplicate ? "An account with this email already exists." : "Supabase could not create the invitation identity." }, { status: duplicate ? 409 : 502 });
   }
 
-  const userId = created.user.id;
+  const userId = authUser.id;
   const rollback = async () => {
     await admin.from("portal_users").delete().eq("id", userId);
     await admin.auth.admin.deleteUser(userId);
@@ -155,17 +163,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ detail: duplicate ? "An account with this email already exists." : "Portal profile creation failed; the authentication identity was rolled back." }, { status: duplicate ? 409 : 500 });
   }
 
-  // generateLink creates a link but does not dispatch an email. This prevents an invitation
-  // from reaching the user before the profile and authorization metadata are committed.
-  const { data: invitation, error: invitationError } = await admin.auth.admin.generateLink({
-    type: "invite",
-    email,
-    options: { redirectTo: new URL("/reset-password", siteUrl).toString() },
-  });
-  if (invitationError || !invitation?.properties?.action_link) {
-    await rollback();
-    return NextResponse.json({ detail: "The account invitation could not be generated; account creation was rolled back." }, { status: 502 });
-  }
+  // The link is returned only after role metadata and the matching profile exist.
+  // Supabase's default email OTP/invite expiry is one hour; project configuration may override it.
+
 
   return NextResponse.json({
     ...profile,
@@ -173,8 +173,8 @@ export async function POST(request: Request) {
       purpose: "INVITE",
       delivery: "MANUAL",
       delivery_status: "SHOWN_ONCE",
-      expires_at: new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString(),
-      link: invitation.properties.action_link,
+      expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      link: actionLink,
     },
   }, { status: 201, headers: { "Cache-Control": "no-store, private" } });
 }
