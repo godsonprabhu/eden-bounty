@@ -294,6 +294,7 @@ def portal_auth(role: str):
             session.expires_at <= now
             or user is None
             or not user.is_active
+            or user.auth_provider == "SUPABASE"
             or user.archived_at is not None
             or user.email_verified_at is None
             or (user.locked_until is not None and user.locked_until > now)
