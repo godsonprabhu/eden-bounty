@@ -89,6 +89,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ detail: duplicate ? "An account with this email already exists." : "Supabase could not send the invitation. Check Auth email configuration." }, { status: duplicate ? 409 : 502 });
   }
 
+  const { error: roleError } = await admin.auth.admin.updateUserById(invited.user.id, {
+    app_metadata: { role: input.role },
+  });
+  if (roleError) {
+    await admin.auth.admin.deleteUser(invited.user.id);
+    return NextResponse.json({ detail: "Could not assign the portal role; invitation was rolled back." }, { status: 500 });
+  }
+
   const { data: profile, error: profileError } = await admin.from("portal_users").insert({
     id: invited.user.id,
     email,
