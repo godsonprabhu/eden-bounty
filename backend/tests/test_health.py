@@ -3,6 +3,7 @@
 from unittest.mock import patch
 
 import pytest
+from sqlalchemy.engine import make_url
 from app.core.config import settings
 from httpx import AsyncClient
 
@@ -58,9 +59,12 @@ async def test_database_dns_diagnostic_resolves_fixed_host(async_client: AsyncCl
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "resolved"
-    assert data["hostname"] == "aws-1-ap-southeast-1.pooler.supabase.com"
+    assert data["hostname"] == make_url(settings.async_database_url).host
     assert data["addresses"] == ["2001:db8::10", "203.0.113.10"]
-    assert set(data) == {"status", "hostname", "addresses", "timestamp"}
+    assert set(data) == {
+        "status", "hostname", "addresses", "tcp_status",
+        "diagnostic_stage", "error_type", "timestamp",
+    }
     assert "DATABASE_URL" not in response.text
     assert "password" not in response.text
 

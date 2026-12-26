@@ -104,7 +104,7 @@ def _make_failing_commit():
     async def _failing(self, *args, **kwargs):
         nonlocal count
         count += 1
-        if count > 1:
+        if count >= 1:
             raise RuntimeError("Commit connection failure")
         return await REAL_ASYNC_COMMIT(self, *args, **kwargs)
 

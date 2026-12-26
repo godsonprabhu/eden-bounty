@@ -117,6 +117,8 @@ async def _logout(auth: PortalAuth, db: AsyncSession, request: Request, response
 
 async def _change_password(auth: PortalAuth, payload: PasswordChangeIn, db: AsyncSession, request: Request) -> Message:
     session, user = auth
+    if user.auth_provider == "SUPABASE":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Password management is handled by the account identity provider.")
     # A stolen session must not become an unlimited password-guessing oracle.
     await login_failure_throttle.ensure_allowed(request)
     if not verify_password(payload.current_password, user.password_hash):

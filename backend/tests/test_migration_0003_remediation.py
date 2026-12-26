@@ -17,6 +17,7 @@ import importlib.util
 import json
 import os
 import struct
+import sys
 import subprocess
 from datetime import UTC, datetime
 from typing import Any
@@ -26,9 +27,11 @@ import pytest
 # Load Migration 0003 module statically without database execution
 # 0003 lives outside the active graph (alembic/deferred/); offline SQL is generated with the
 # tooling-only config that also loads that directory.
+BACKEND_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFERRED_ALEMBIC_INI = "alembic/deferred/alembic.deferred.ini"
-MIGRATION_PATH = os.path.abspath(
-    "backend/alembic/deferred/0003_v43_0_0_notification_claiming_and_payload.py"
+MIGRATION_PATH = os.path.join(
+    BACKEND_ROOT, "alembic", "deferred",
+    "0003_v43_0_0_notification_claiming_and_payload.py",
 )
 spec = importlib.util.spec_from_file_location("mig0003", MIGRATION_PATH)
 mig = importlib.util.module_from_spec(spec)
@@ -47,7 +50,7 @@ class TestDefect1KMSIntegration:
 
     def test_kms_sdk_absence_in_requirements(self) -> None:
         """Confirm that no approved KMS SDK is installed, documenting the prerequisite."""
-        req_path = os.path.abspath("backend/requirements.txt")
+        req_path = os.path.join(BACKEND_ROOT, "requirements.txt")
         with open(req_path, encoding="utf-8") as f:
             reqs = f.read().lower()
         assert "boto3" not in reqs
@@ -291,7 +294,7 @@ class TestDefect3OfflineManifestVerification:
     ) -> None:
         """Alembic --sql with valid manifest and verification key emits safe SQL."""
         cmd = [
-            os.path.abspath("backend/.venv/bin/alembic"),
+            sys.executable, "-m", "alembic",
             "-c",
             DEFERRED_ALEMBIC_INI,
             "upgrade",
@@ -301,14 +304,14 @@ class TestDefect3OfflineManifestVerification:
         manifest_json = json.dumps([valid_manifest_entry])
         env = dict(
             os.environ,
-            PYTHONPATH="backend",
+            PYTHONPATH=BACKEND_ROOT,
             PRECOMPUTED_PROVENANCE_MANIFEST=manifest_json,
             EB_PROVENANCE_VERIFICATION_KEY=TEST_VERIFICATION_KEY.decode("utf-8"),
         )
         res = subprocess.run(
             cmd,
             check=False,
-            cwd="backend",
+            cwd=BACKEND_ROOT,
             capture_output=True,
             text=True,
             env=env,
@@ -326,7 +329,7 @@ class TestDefect3OfflineManifestVerification:
     ) -> None:
         """Providing manifest without verification key fails closed."""
         cmd = [
-            os.path.abspath("backend/.venv/bin/alembic"),
+            sys.executable, "-m", "alembic",
             "-c",
             DEFERRED_ALEMBIC_INI,
             "upgrade",
@@ -336,7 +339,7 @@ class TestDefect3OfflineManifestVerification:
         manifest_json = json.dumps([valid_manifest_entry])
         env = dict(
             os.environ,
-            PYTHONPATH="backend",
+            PYTHONPATH=BACKEND_ROOT,
             PRECOMPUTED_PROVENANCE_MANIFEST=manifest_json,
         )
         env.pop("EB_PROVENANCE_VERIFICATION_KEY", None)
@@ -345,7 +348,7 @@ class TestDefect3OfflineManifestVerification:
         res = subprocess.run(
             cmd,
             check=False,
-            cwd="backend",
+            cwd=BACKEND_ROOT,
             capture_output=True,
             text=True,
             env=env,
@@ -359,7 +362,7 @@ class TestDefect3OfflineManifestVerification:
         """Altered HMAC signature raises CRYPTOGRAPHIC INTEGRITY ERROR."""
         tampered_entry = dict(valid_manifest_entry, provenance_sha256="0" * 64)
         cmd = [
-            os.path.abspath("backend/.venv/bin/alembic"),
+            sys.executable, "-m", "alembic",
             "-c",
             DEFERRED_ALEMBIC_INI,
             "upgrade",
@@ -368,14 +371,14 @@ class TestDefect3OfflineManifestVerification:
         ]
         env = dict(
             os.environ,
-            PYTHONPATH="backend",
+            PYTHONPATH=BACKEND_ROOT,
             PRECOMPUTED_PROVENANCE_MANIFEST=json.dumps([tampered_entry]),
             EB_PROVENANCE_VERIFICATION_KEY=TEST_VERIFICATION_KEY.decode("utf-8"),
         )
         res = subprocess.run(
             cmd,
             check=False,
-            cwd="backend",
+            cwd=BACKEND_ROOT,
             capture_output=True,
             text=True,
             env=env,
@@ -388,7 +391,7 @@ class TestDefect3OfflineManifestVerification:
     ) -> None:
         """Duplicate notification_id in manifest is rejected."""
         cmd = [
-            os.path.abspath("backend/.venv/bin/alembic"),
+            sys.executable, "-m", "alembic",
             "-c",
             DEFERRED_ALEMBIC_INI,
             "upgrade",
@@ -397,7 +400,7 @@ class TestDefect3OfflineManifestVerification:
         ]
         env = dict(
             os.environ,
-            PYTHONPATH="backend",
+            PYTHONPATH=BACKEND_ROOT,
             PRECOMPUTED_PROVENANCE_MANIFEST=json.dumps(
                 [valid_manifest_entry, valid_manifest_entry]
             ),
@@ -406,7 +409,7 @@ class TestDefect3OfflineManifestVerification:
         res = subprocess.run(
             cmd,
             check=False,
-            cwd="backend",
+            cwd=BACKEND_ROOT,
             capture_output=True,
             text=True,
             env=env,
@@ -420,7 +423,7 @@ class TestDefect3OfflineManifestVerification:
         """Malformed notification_id UUID is rejected."""
         bad_entry = dict(valid_manifest_entry, notification_id="not-a-uuid")
         cmd = [
-            os.path.abspath("backend/.venv/bin/alembic"),
+            sys.executable, "-m", "alembic",
             "-c",
             DEFERRED_ALEMBIC_INI,
             "upgrade",
@@ -429,14 +432,14 @@ class TestDefect3OfflineManifestVerification:
         ]
         env = dict(
             os.environ,
-            PYTHONPATH="backend",
+            PYTHONPATH=BACKEND_ROOT,
             PRECOMPUTED_PROVENANCE_MANIFEST=json.dumps([bad_entry]),
             EB_PROVENANCE_VERIFICATION_KEY=TEST_VERIFICATION_KEY.decode("utf-8"),
         )
         res = subprocess.run(
             cmd,
             check=False,
-            cwd="backend",
+            cwd=BACKEND_ROOT,
             capture_output=True,
             text=True,
             env=env,
@@ -450,7 +453,7 @@ class TestDefect3OfflineManifestVerification:
         """txid exceeding 2^63 - 1 is rejected."""
         bad_entry = dict(valid_manifest_entry, migration_txid="9223372036854775808")
         cmd = [
-            os.path.abspath("backend/.venv/bin/alembic"),
+            sys.executable, "-m", "alembic",
             "-c",
             DEFERRED_ALEMBIC_INI,
             "upgrade",
@@ -459,14 +462,14 @@ class TestDefect3OfflineManifestVerification:
         ]
         env = dict(
             os.environ,
-            PYTHONPATH="backend",
+            PYTHONPATH=BACKEND_ROOT,
             PRECOMPUTED_PROVENANCE_MANIFEST=json.dumps([bad_entry]),
             EB_PROVENANCE_VERIFICATION_KEY=TEST_VERIFICATION_KEY.decode("utf-8"),
         )
         res = subprocess.run(
             cmd,
             check=False,
-            cwd="backend",
+            cwd=BACKEND_ROOT,
             capture_output=True,
             text=True,
             env=env,
@@ -514,7 +517,7 @@ class TestDefect4RoleMatrixConsistency:
     def test_archival_role_read_only_table_grants_in_generated_sql(self) -> None:
         """Verify eb_archival_role receives SELECT-only grants in emitted SQL."""
         cmd = [
-            os.path.abspath("backend/.venv/bin/alembic"),
+            sys.executable, "-m", "alembic",
             "-c",
             DEFERRED_ALEMBIC_INI,
             "upgrade",
@@ -524,10 +527,10 @@ class TestDefect4RoleMatrixConsistency:
         res = subprocess.run(
             cmd,
             check=False,
-            cwd="backend",
+            cwd=BACKEND_ROOT,
             capture_output=True,
             text=True,
-            env=dict(os.environ, PYTHONPATH="backend"),
+            env=dict(os.environ, PYTHONPATH=BACKEND_ROOT),
         )
         assert res.returncode == 0
         sql = res.stdout
@@ -1007,7 +1010,7 @@ class TestMigrationOwnershipAuthority:
 
         # 3. Emitted SQL contains no CREATE ROLE and no self-granting DDL
         cmd = [
-            os.path.abspath("backend/.venv/bin/alembic"),
+            sys.executable, "-m", "alembic",
             "-c",
             DEFERRED_ALEMBIC_INI,
             "upgrade",
@@ -1017,10 +1020,10 @@ class TestMigrationOwnershipAuthority:
         res = subprocess.run(
             cmd,
             check=False,
-            cwd="backend",
+            cwd=BACKEND_ROOT,
             capture_output=True,
             text=True,
-            env=dict(os.environ, PYTHONPATH="backend"),
+            env=dict(os.environ, PYTHONPATH=BACKEND_ROOT),
         )
         assert res.returncode == 0
         sql = res.stdout
@@ -1040,7 +1043,7 @@ class TestMigrationOwnershipAuthority:
     def test_phase0_preflight_and_ownership_in_generated_sql(self) -> None:
         """Verify Phase 0 DO $auth_preflight$ and table ownership statements are generated."""
         cmd = [
-            os.path.abspath("backend/.venv/bin/alembic"),
+            sys.executable, "-m", "alembic",
             "-c",
             DEFERRED_ALEMBIC_INI,
             "upgrade",
@@ -1050,10 +1053,10 @@ class TestMigrationOwnershipAuthority:
         res = subprocess.run(
             cmd,
             check=False,
-            cwd="backend",
+            cwd=BACKEND_ROOT,
             capture_output=True,
             text=True,
-            env=dict(os.environ, PYTHONPATH="backend"),
+            env=dict(os.environ, PYTHONPATH=BACKEND_ROOT),
         )
         assert res.returncode == 0
         sql = res.stdout
@@ -1127,7 +1130,7 @@ class TestSingleAdministratorRequirementAlignment:
     def test_migration_emitted_sql_does_not_alter_admin_tables(self) -> None:
         """Verify emitted SQL contains no operations targeting application administrator tables."""
         cmd = [
-            os.path.abspath("backend/.venv/bin/alembic"),
+            sys.executable, "-m", "alembic",
             "-c",
             DEFERRED_ALEMBIC_INI,
             "upgrade",
@@ -1137,10 +1140,10 @@ class TestSingleAdministratorRequirementAlignment:
         res = subprocess.run(
             cmd,
             check=False,
-            cwd="backend",
+            cwd=BACKEND_ROOT,
             capture_output=True,
             text=True,
-            env=dict(os.environ, PYTHONPATH="backend"),
+            env=dict(os.environ, PYTHONPATH=BACKEND_ROOT),
         )
         assert res.returncode == 0
         sql = res.stdout
