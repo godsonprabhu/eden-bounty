@@ -114,13 +114,13 @@ export default function ResetPasswordPage() {
 
   return (
     <AuthCard
-      eyebrow="Account recovery"
+      eyebrow="Account setup and recovery"
       title="Set a new password"
       intro="Choose a strong password (at least 12 characters with upper/lower-case letters, a number, and a symbol)."
     >
       {state.kind === "checking" && (
         <div className="flex items-center gap-2 text-sm text-[var(--fg-muted)] py-4">
-          <Loader2 className="w-4 h-4 animate-spin" /> Verifying recovery link…
+          <Loader2 className="w-4 h-4 animate-spin" /> Verifying secure account link…
         </div>
       )}
 
