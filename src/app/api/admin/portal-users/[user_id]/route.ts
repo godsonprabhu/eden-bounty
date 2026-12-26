@@ -144,31 +144,20 @@ export async function DELETE(_request: Request, context: Context) {
   if ("error" in auth) return auth.error;
   const { user_id } = await context.params;
   if (!validUuid(user_id)) return NextResponse.json({ detail: "Invalid account id." }, { status: 400 });
+
   const admin = createSupabaseAdminClient();
-  const { data: user, error } = await admin.from("portal_users").select("id,email,role,archived_at").eq("id", user_id).maybeSingle();
+  const { data: user, error } = await admin.from("portal_users")
+    .select("id,role,archived_at").eq("id", user_id).maybeSingle();
   if (error) return NextResponse.json({ detail: "Unable to verify account." }, { status: 500 });
   if (!user) return NextResponse.json({ detail: "Account not found." }, { status: 404 });
   if (user.role !== "INVESTOR" || auth.user.app_metadata?.role !== "SUPER_ADMIN") {
     return NextResponse.json({ detail: "Permanent deletion is restricted to super administrators managing archived investors." }, { status: 403 });
   }
-  if (!user.archived_at) return NextResponse.json({ detail: "Archive the investor before permanent deletion." }, { status: 409 });
+  if (!user.archived_at) return NextResponse.json({ detail: "Archive the investor before requesting permanent deletion." }, { status: 409 });
 
-  const checks = await Promise.all([
-    admin.from("investments").select("id", { count: "exact", head: true }).eq("investor_id", user_id),
-    admin.from("investor_documents").select("id", { count: "exact", head: true }).eq("investor_id", user_id),
-    admin.from("investor_kit_documents").select("id", { count: "exact", head: true }).eq("investor_id", user_id),
-    admin.from("investor_dividends").select("id", { count: "exact", head: true }).eq("investor_id", user_id),
-    admin.from("investor_updates").select("id", { count: "exact", head: true }).eq("investor_id", user_id),
-    admin.from("investor_comments").select("id", { count: "exact", head: true }).eq("investor_id", user_id),
-  ]);
-  if (checks.some((result) => result.error)) return NextResponse.json({ detail: "Unable to verify historical records; deletion was blocked." }, { status: 500 });
-  if (checks.some((result) => (result.count ?? 0) > 0)) {
-    return NextResponse.json({ detail: "This investor has historical or protected records and cannot be permanently deleted. Keep the account archived." }, { status: 409 });
-  }
-
-  const { error: authDeleteError } = await admin.auth.admin.deleteUser(user_id);
-  if (authDeleteError) return NextResponse.json({ detail: "Unable to delete the authentication identity." }, { status: 500 });
-  const { error: profileDeleteError } = await admin.from("portal_users").delete().eq("id", user_id);
-  if (profileDeleteError) return NextResponse.json({ detail: "Authentication identity deleted but profile cleanup failed. Immediate database repair is required." }, { status: 500 });
-  return NextResponse.json({ success: true });
+  // Deliberately fail closed until Auth identity removal and all historical foreign-key
+  // dependencies can be deleted in one database transaction with an auditable recovery path.
+  return NextResponse.json({
+    detail: "Permanent deletion is temporarily disabled to protect historical investor records. Keep this account archived.",
+  }, { status: 501 });
 }
