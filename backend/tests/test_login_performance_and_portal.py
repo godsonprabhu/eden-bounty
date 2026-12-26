@@ -71,3 +71,30 @@ async def test_admin_customer_investor_login_performance_and_server_timing(db_se
         assert elapsed_ms < 2000
 
     print("LOGIN_TIMINGS:", timings)
+
+
+
+@pytest.mark.asyncio
+async def test_supabase_managed_portal_account_cannot_use_legacy_password_login(db_session, async_client):
+    email = f"supabase-managed-{uuid.uuid4().hex[:8]}@example.com"
+    db_session.add(
+        PortalUser(
+            email=email,
+            password_hash="!supabase-auth-managed",
+            auth_provider="SUPABASE",
+            role=PORTAL_ROLE_CUSTOMER,
+            full_name="Supabase Managed",
+            is_active=True,
+            email_verified_at=datetime.now(UTC),
+        )
+    )
+    await db_session.commit()
+
+    response = await async_client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": "AnyPassword#2026!"},
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 401
+    assert "session" not in response.headers.get("set-cookie", "").lower()
