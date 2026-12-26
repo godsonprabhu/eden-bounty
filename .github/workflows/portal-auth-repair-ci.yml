@@ -113,7 +113,7 @@ jobs:
     timeout-minutes: 10
     env:
       SUPABASE_URL: https://xadfcofjbakeuohrivda.supabase.co
-      SUPABASE_ANON_KEY: ${{ secrets.STAGING_SUPABASE_ANON_KEY }}
+      SUPABASE_ANON_KEY: sb_publishable_8xfQ1s_zuk9smJpkyQMgKw_-R3q17xw
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.STAGING_SUPABASE_SERVICE_ROLE_KEY }}
     steps:
       - name: Checkout
@@ -121,7 +121,6 @@ jobs:
 
       - name: Verify staging credentials are configured
         run: |
-          test -n "$SUPABASE_ANON_KEY" || { echo "Missing STAGING_SUPABASE_ANON_KEY"; exit 1; }
           test -n "$SUPABASE_SERVICE_ROLE_KEY" || { echo "Missing STAGING_SUPABASE_SERVICE_ROLE_KEY"; exit 1; }
 
       - name: Exercise staging invitation, password and session lifecycle
