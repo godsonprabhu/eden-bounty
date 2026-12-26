@@ -133,7 +133,8 @@ jobs:
           const password = `Staging-Only-${crypto.randomUUID()}-Aa9!`;
           let userId = null;
           let accessToken = null;
-          async function request(path, { key = anon, token = key, method = "GET", body } = {}) {
+          async function request(path, { key = anon, token = key, method, body } = {}) {
+            method ??= body === undefined ? "GET" : "POST";
             const response = await fetch(base + path, {
               method,
               headers: {
