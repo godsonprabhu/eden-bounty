@@ -44,7 +44,7 @@ export async function POST(_request: Request, context: { params: Promise<{ user_
     purpose: purpose === "invite" ? "INVITE" : "RESET",
     delivery: "MANUAL",
     delivery_status: "SHOWN_ONCE",
-    expires_at: new Date(Date.now() + (purpose === "invite" ? 72 : 0.5) * 60 * 60 * 1000).toISOString(),
+    expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
     link: data.properties.action_link,
   }, { headers: { "Cache-Control": "no-store, private" } });
 }
