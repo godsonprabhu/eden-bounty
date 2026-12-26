@@ -50,3 +50,72 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ detail: "Unable to process portal user update." }, { status: 500 });
   }
 }
+
+
+const CreatePortalUserSchema = z.object({
+  role: z.enum(["CUSTOMER", "INVESTOR"]),
+  email: z.string().trim().email().max(255),
+  full_name: z.string().trim().min(1).max(150),
+  company_name: z.string().trim().max(200).optional().default(""),
+  contact_number: z.string().trim().max(50).optional().default(""),
+  country: z.string().trim().max(100).optional().default(""),
+});
+
+export async function POST(request: Request) {
+  const auth = await requireAdminUser();
+  if ("error" in auth) return auth.error;
+  if (auth.user.app_metadata?.role !== "SUPER_ADMIN" && (await request.clone().json().catch(() => ({})))?.role === "INVESTOR") {
+    return NextResponse.json({ detail: "Only a super administrator can create investor accounts." }, { status: 403 });
+  }
+
+  const parsed = CreatePortalUserSchema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ detail: "Invalid account details." }, { status: 422 });
+  const input = parsed.data;
+  const email = input.email.toLowerCase();
+
+  const { createSupabaseAdminClient } = await import("@/lib/supabase/admin");
+  const admin = createSupabaseAdminClient();
+  const { data: existing, error: lookupError } = await admin.from("portal_users").select("id").eq("email", email).maybeSingle();
+  if (lookupError) return NextResponse.json({ detail: "Unable to verify email availability." }, { status: 500 });
+  if (existing) return NextResponse.json({ detail: "An account with this email already exists." }, { status: 409 });
+
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.edenbounty.org";
+  const { data: invited, error: inviteError } = await admin.auth.admin.inviteUserByEmail(email, {
+    redirectTo: new URL("/reset-password", siteUrl).toString(),
+    data: { role: input.role },
+  });
+  if (inviteError || !invited.user) {
+    const duplicate = /already|registered|exists/i.test(inviteError?.message || "");
+    return NextResponse.json({ detail: duplicate ? "An account with this email already exists." : "Supabase could not send the invitation. Check Auth email configuration." }, { status: duplicate ? 409 : 502 });
+  }
+
+  const { data: profile, error: profileError } = await admin.from("portal_users").insert({
+    id: invited.user.id,
+    email,
+    role: input.role,
+    full_name: input.full_name,
+    company_name: input.company_name || null,
+    contact_number: input.contact_number || null,
+    country: input.country || null,
+    is_active: true,
+    failed_login_attempts: 0,
+    created_by_admin_id: auth.user.id,
+  }).select("id,email,role,full_name,company_name,contact_number,country,is_active,archived_at,last_login_at,locked_until,created_at").single();
+
+  if (profileError || !profile) {
+    await admin.auth.admin.deleteUser(invited.user.id);
+    const duplicate = profileError?.code === "23505";
+    return NextResponse.json({ detail: duplicate ? "An account with this email already exists." : "Portal profile creation failed; the Auth identity was rolled back." }, { status: duplicate ? 409 : 500 });
+  }
+
+  return NextResponse.json({
+    ...profile,
+    invitation: {
+      purpose: "INVITE",
+      delivery: "EMAIL",
+      delivery_status: "SENT",
+      expires_at: new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString(),
+      link: null,
+    },
+  }, { status: 201, headers: { "Cache-Control": "no-store" } });
+}
