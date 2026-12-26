@@ -63,6 +63,30 @@ export async function proxy(request: NextRequest) {
     return redirect;
   }
 
+  const role = user.app_metadata?.role as string | undefined;
+  const allowedForPath =
+    pathname.startsWith("/admin")
+      ? role === "ADMIN" || role === "SUPER_ADMIN"
+      : pathname.startsWith("/account")
+        ? role === "CUSTOMER"
+        : role === "INVESTOR";
+
+  if (!allowedForPath) {
+    const destination =
+      role === "ADMIN" || role === "SUPER_ADMIN"
+        ? "/admin"
+        : role === "INVESTOR"
+          ? "/investors/portal"
+          : role === "CUSTOMER"
+            ? "/account"
+            : "/login?reason=invalid-role";
+    const redirect = NextResponse.redirect(new URL(destination, request.url));
+    refreshedCookies.forEach(({ name, value, options }) => {
+      redirect.cookies.set(name, value, options);
+    });
+    return redirect;
+  }
+
   return response;
 }
 
