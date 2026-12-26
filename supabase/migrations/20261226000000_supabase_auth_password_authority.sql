@@ -1,5 +1,12 @@
--- Supabase Auth owns portal credentials. The legacy password_hash column is retained
--- for compatibility with historical records, but new Supabase-authenticated accounts
--- must not store a second password verifier in public.portal_users.
+-- Keep the legacy password_hash column NOT NULL for existing FastAPI consumers.
+-- Explicitly identify the credential authority so legacy endpoints cannot mutate or
+-- authenticate accounts whose credentials are managed by Supabase Auth.
 ALTER TABLE public.portal_users
-  ALTER COLUMN password_hash DROP NOT NULL;
+  ADD COLUMN IF NOT EXISTS auth_provider varchar(20) NOT NULL DEFAULT 'LEGACY';
+
+ALTER TABLE public.portal_users
+  ADD CONSTRAINT portal_users_auth_provider_check
+  CHECK (auth_provider IN ('LEGACY', 'SUPABASE'));
+
+COMMENT ON COLUMN public.portal_users.auth_provider IS
+  'Credential authority: LEGACY uses the FastAPI password_hash flow; SUPABASE uses Supabase Auth exclusively.';
