@@ -135,7 +135,7 @@ async def request_password_otp(
     user = (await db.execute(portal_stmt)).scalar_one_or_none()
 
     now = datetime.now(UTC)
-    if user and user.is_active and user.archived_at is None:
+    if user and user.is_active and user.archived_at is None and user.auth_provider != "SUPABASE":
         # Invalidate any earlier unverified or active OTPs for this user
         await db.execute(
             update(PortalPasswordResetOtp)
@@ -218,7 +218,7 @@ async def verify_password_otp(
 
     portal_stmt = select(PortalUser).where(PortalUser.email == email)
     user = (await db.execute(portal_stmt)).scalar_one_or_none()
-    if not user or not user.is_active or user.archived_at is not None:
+    if not user or not user.is_active or user.archived_at is not None or user.auth_provider == "SUPABASE":
         logger.warning(
             "OTP verify rejected request_id=%s account_type=%s otp_id=none expired=unknown result=rejected reason=inactive_or_unknown_user",
             req_id,
@@ -364,7 +364,7 @@ async def reset_password_with_otp(
         )
 
     otp_record, user = result
-    if not user.is_active or user.archived_at is not None:
+    if not user.is_active or user.archived_at is not None or user.auth_provider == "SUPABASE":
         otp_record.used_at = now
         await db.commit()
         raise HTTPException(
@@ -456,7 +456,7 @@ async def forgot_password(
 
     if await password_reset_throttle.allow_email(email):
         user = (await db.execute(select(PortalUser).where(PortalUser.email == email))).scalar_one_or_none()
-        if user is not None and user.is_active:
+        if user is not None and user.is_active and user.auth_provider != "SUPABASE":
             if mode == DELIVERY_EMAIL:
                 issued = await issue_link(db, user, TOKEN_PURPOSE_RESET, request=request)
                 background.add_task(deliver_in_background, user.id, user.role, user.email, user.full_name, issued)
