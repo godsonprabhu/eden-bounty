@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAdminUser } from "@/lib/admin-auth";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 const ManagePortalUserSchema = z.object({
   user_id: z.string().uuid(),
@@ -34,12 +35,21 @@ export async function GET(request: Request) {
   if (error) {
     return NextResponse.json({ detail: "Failed to load portal users." }, { status: 500 });
   }
+  const admin = createSupabaseAdminClient();
+  const authUsers = new Map<string, { confirmed_at: string | null }>();
+  for (let page = 1; ; page += 1) {
+    const { data: authPage, error: authError } = await admin.auth.admin.listUsers({ page, perPage: 1000 });
+    if (authError) return NextResponse.json({ detail: "Unable to verify invitation status." }, { status: 502 });
+    for (const authUser of authPage.users) authUsers.set(authUser.id, { confirmed_at: authUser.confirmed_at ?? null });
+    if (authPage.users.length < 1000) break;
+  }
+
   return NextResponse.json({
     data: (data ?? []).map((row) => ({
       ...row,
-      invitation_pending: row.last_login_at === null,
+      invitation_pending: !authUsers.get(row.id)?.confirmed_at,
     })),
-  }, { headers: { "Cache-Control": "no-store" } });
+  }, { headers: { "Cache-Control": "no-store, private" } });
 }
 
 export async function PATCH(request: Request) {
