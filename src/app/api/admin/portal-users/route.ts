@@ -108,25 +108,34 @@ export async function POST(request: Request) {
   if (existing) return NextResponse.json({ detail: "An account with this email already exists." }, { status: 409 });
 
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.edenbounty.org";
-  const { data: invited, error: inviteError } = await admin.auth.admin.inviteUserByEmail(email, {
-    redirectTo: new URL("/reset-password", siteUrl).toString(),
-    data: { role: input.role },
+  // Create the Auth identity without sending an email. The profile and role must exist
+  // before a usable invitation link is generated or exposed to an administrator.
+  const { data: created, error: createError } = await admin.auth.admin.createUser({
+    email,
+    email_confirm: false,
+    user_metadata: { full_name: input.full_name },
   });
-  if (inviteError || !invited.user) {
-    const duplicate = /already|registered|exists/i.test(inviteError?.message || "");
-    return NextResponse.json({ detail: duplicate ? "An account with this email already exists." : "Supabase could not send the invitation. Check Auth email configuration." }, { status: duplicate ? 409 : 502 });
+  if (createError || !created.user) {
+    const duplicate = /already|registered|exists/i.test(createError?.message || "");
+    return NextResponse.json({ detail: duplicate ? "An account with this email already exists." : "Supabase could not create the authentication identity." }, { status: duplicate ? 409 : 502 });
   }
 
-  const { error: roleError } = await admin.auth.admin.updateUserById(invited.user.id, {
+  const userId = created.user.id;
+  const rollback = async () => {
+    await admin.from("portal_users").delete().eq("id", userId);
+    await admin.auth.admin.deleteUser(userId);
+  };
+
+  const { error: roleError } = await admin.auth.admin.updateUserById(userId, {
     app_metadata: { role: input.role },
   });
   if (roleError) {
-    await admin.auth.admin.deleteUser(invited.user.id);
-    return NextResponse.json({ detail: "Could not assign the portal role; invitation was rolled back." }, { status: 500 });
+    await rollback();
+    return NextResponse.json({ detail: "Could not assign the portal role; account creation was rolled back." }, { status: 500 });
   }
 
   const { data: profile, error: profileError } = await admin.from("portal_users").insert({
-    id: invited.user.id,
+    id: userId,
     email,
     role: input.role,
     full_name: input.full_name,
@@ -139,19 +148,31 @@ export async function POST(request: Request) {
   }).select("id,email,role,full_name,company_name,contact_number,country,is_active,archived_at,last_login_at,locked_until,created_at").single();
 
   if (profileError || !profile) {
-    await admin.auth.admin.deleteUser(invited.user.id);
+    await rollback();
     const duplicate = profileError?.code === "23505";
-    return NextResponse.json({ detail: duplicate ? "An account with this email already exists." : "Portal profile creation failed; the Auth identity was rolled back." }, { status: duplicate ? 409 : 500 });
+    return NextResponse.json({ detail: duplicate ? "An account with this email already exists." : "Portal profile creation failed; the authentication identity was rolled back." }, { status: duplicate ? 409 : 500 });
+  }
+
+  // generateLink creates a link but does not dispatch an email. This prevents an invitation
+  // from reaching the user before the profile and authorization metadata are committed.
+  const { data: invitation, error: invitationError } = await admin.auth.admin.generateLink({
+    type: "invite",
+    email,
+    options: { redirectTo: new URL("/reset-password", siteUrl).toString() },
+  });
+  if (invitationError || !invitation?.properties?.action_link) {
+    await rollback();
+    return NextResponse.json({ detail: "The account invitation could not be generated; account creation was rolled back." }, { status: 502 });
   }
 
   return NextResponse.json({
     ...profile,
     invitation: {
       purpose: "INVITE",
-      delivery: "EMAIL",
-      delivery_status: "SENT",
+      delivery: "MANUAL",
+      delivery_status: "SHOWN_ONCE",
       expires_at: new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString(),
-      link: null,
+      link: invitation.properties.action_link,
     },
-  }, { status: 201, headers: { "Cache-Control": "no-store" } });
+  }, { status: 201, headers: { "Cache-Control": "no-store, private" } });
 }
