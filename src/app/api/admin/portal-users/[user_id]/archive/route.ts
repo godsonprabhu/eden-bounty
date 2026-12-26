@@ -28,7 +28,6 @@ export async function POST(_request: Request, context: { params: Promise<{ user_
   });
   if (manageError) return NextResponse.json({ detail: "Unable to archive investor." }, { status: 409 });
 
-  const admin = createSupabaseAdminClient();
   const { error: authError } = await admin.auth.admin.updateUserById(user_id, { ban_duration: "876000h" });
   if (authError) {
     const { error: rollbackError } = await auth.supabase.rpc("admin_manage_portal_user", {
