@@ -456,7 +456,7 @@ async def forgot_password(
 
     if await password_reset_throttle.allow_email(email):
         user = (await db.execute(select(PortalUser).where(PortalUser.email == email))).scalar_one_or_none()
-        if user is not None and user.is_active and user.auth_provider != "SUPABASE":
+        if user is not None and user.is_active and user.archived_at is None and user.auth_provider != "SUPABASE":
             if mode == DELIVERY_EMAIL:
                 issued = await issue_link(db, user, TOKEN_PURPOSE_RESET, request=request)
                 background.add_task(deliver_in_background, user.id, user.role, user.email, user.full_name, issued)
