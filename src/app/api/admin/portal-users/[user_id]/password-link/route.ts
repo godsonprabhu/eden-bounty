@@ -1,0 +1,46 @@
+import { NextResponse } from "next/server";
+import { requireAdminUser } from "@/lib/admin-auth";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+
+export const dynamic = "force-dynamic";
+
+export async function POST(_request: Request, context: { params: Promise<{ user_id: string }> }) {
+  const auth = await requireAdminUser();
+  if ("error" in auth) return auth.error;
+
+  const { user_id } = await context.params;
+  const { data: profile, error: profileError } = await auth.supabase
+    .from("portal_users")
+    .select("id,email,role,is_active,archived_at,last_login_at")
+    .eq("id", user_id)
+    .maybeSingle();
+
+  if (profileError || !profile) return NextResponse.json({ detail: "Portal account not found." }, { status: 404 });
+  if (profile.role === "INVESTOR" && auth.user.app_metadata?.role !== "SUPER_ADMIN") {
+    return NextResponse.json({ detail: "Forbidden." }, { status: 403 });
+  }
+  if (!profile.is_active || profile.archived_at) {
+    return NextResponse.json({ detail: "Activate the account before issuing a link." }, { status: 409 });
+  }
+
+  const admin = createSupabaseAdminClient();
+  const purpose = profile.last_login_at ? "recovery" : "invite";
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.edenbounty.org";
+  const { data, error } = await admin.auth.admin.generateLink({
+    type: purpose,
+    email: profile.email,
+    options: { redirectTo: new URL("/reset-password", siteUrl).toString() },
+  });
+
+  if (error || !data?.properties?.action_link) {
+    return NextResponse.json({ detail: "Unable to generate a secure link. Check the Supabase Auth configuration." }, { status: 502 });
+  }
+
+  return NextResponse.json({
+    purpose: purpose === "invite" ? "INVITE" : "RESET",
+    delivery: "MANUAL",
+    delivery_status: "SHOWN_ONCE",
+    expires_at: new Date(Date.now() + (purpose === "invite" ? 72 : 0.5) * 60 * 60 * 1000).toISOString(),
+    link: data.properties.action_link,
+  }, { headers: { "Cache-Control": "no-store, private" } });
+}
