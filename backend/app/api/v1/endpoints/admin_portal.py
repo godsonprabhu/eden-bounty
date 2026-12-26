@@ -149,7 +149,7 @@ def _jsonable(data: dict[str, Any]) -> dict[str, Any]:
 
 async def _get_portal_user(db: AsyncSession, user_id: UUID, role: str | None = None) -> PortalUser:
     user = (await db.execute(select(PortalUser).where(PortalUser.id == user_id))).scalar_one_or_none()
-    if not user or (role and user.role != role):
+    if not user or user.auth_provider == "SUPABASE" or (role and user.role != role):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found")
     return user
 
