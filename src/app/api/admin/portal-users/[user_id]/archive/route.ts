@@ -20,20 +20,25 @@ export async function POST(_request: Request, context: { params: Promise<{ user_
   if (!current || current.role !== "INVESTOR") return NextResponse.json({ detail: "Investor not found." }, { status: 404 });
   if (current.archived_at) return NextResponse.json({ success: true });
 
-  const now = new Date().toISOString();
-  const { data: updated, error } = await admin.from("portal_users").update({
-    is_active: false, archived_at: now, archived_by_admin_id: auth.user.id, updated_at: now,
-  }).eq("id", user_id).is("archived_at", null).select("id").maybeSingle();
-  if (error || !updated) return NextResponse.json({ detail: "Unable to archive investor." }, { status: 409 });
-
-  const { error: banError } = await admin.auth.admin.updateUserById(user_id, { ban_duration: "876000h" });
-  if (banError) return NextResponse.json({ detail: "Investor archived, but session revocation failed. Retry the archive action or revoke sessions in Supabase Auth." }, { status: 500 });
-
-  const { error: auditError } = await admin.from("audit_logs").insert({
-    actor_admin_id: auth.user.id, actor_email: auth.user.email ?? null,
-    action: "PORTAL_INVESTOR_ARCHIVED", entity_table: "portal_users", entity_id: user_id,
-    old_state: current, new_state: { is_active: false, archived_at: now },
+  const { error: manageError } = await auth.supabase.rpc("admin_manage_portal_user", {
+    p_user_id: user_id,
+    p_role: null,
+    p_is_active: null,
+    p_archive_action: "ARCHIVE",
   });
-  if (auditError) return NextResponse.json({ detail: "Investor archived, but audit logging failed. Contact support." }, { status: 500 });
+  if (manageError) return NextResponse.json({ detail: "Unable to archive investor." }, { status: 409 });
+
+  const admin = createSupabaseAdminClient();
+  const { error: authError } = await admin.auth.admin.updateUserById(user_id, { ban_duration: "876000h" });
+  if (authError) {
+    const { error: rollbackError } = await auth.supabase.rpc("admin_manage_portal_user", {
+      p_user_id: user_id,
+      p_role: null,
+      p_is_active: null,
+      p_archive_action: "RESTORE",
+    });
+    if (rollbackError) return NextResponse.json({ detail: "Session revocation failed and the archive rollback also failed. Disable the account and revoke sessions manually before allowing access." }, { status: 500 });
+    return NextResponse.json({ detail: "Investor archive was rolled back because session revocation failed." }, { status: 502 });
+  }
   return NextResponse.json({ success: true });
 }
