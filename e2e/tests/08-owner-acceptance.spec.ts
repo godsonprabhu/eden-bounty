@@ -184,7 +184,7 @@ test.describe("Phase 8: Complete Local Owner Acceptance Testing", () => {
 
     // Submit official RFQ
     const rfqSubmitted = page.waitForResponse(
-      (resp) => resp.url().includes("/api/v1/public/rfq/enquire") && resp.request().method() === "POST"
+      (resp) => resp.url().includes("/api/public/rfq/enquire") && resp.request().method() === "POST"
     );
     await formSection.getByRole("button", { name: /Submit Official RFQ Online/i }).click();
     const rfqResp = await rfqSubmitted;
