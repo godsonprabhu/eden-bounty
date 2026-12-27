@@ -60,8 +60,6 @@ export const metadata: Metadata = {
   authors: [{ name: "EDEN BOUNTY Sdn. Bhd.", url: SITE_URL }],
   creator: "EDEN BOUNTY Sdn. Bhd.",
   publisher: "EDEN BOUNTY Sdn. Bhd.",
-  // Public pages are indexable by default; private route layouts explicitly override this.
-  robots: { index: true, follow: true, googleBot: { index: true, follow: true } },
   formatDetection: {
     email: false,
     address: false,
