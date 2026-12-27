@@ -340,6 +340,16 @@ test.describe("Phase 8: Complete Local Owner Acceptance Testing", () => {
     // investor role selector or a public investor account-creation workflow.
     await page.goto("/register");
     await expect(page.getByRole("heading", { name: /Register for Portal Access/i })).toBeVisible();
+
+    // Resolve the consent banner after client hydration before interacting with the portal.
+    // The banner is intentionally modal to underlying controls until a preference is saved.
+    const rejectOptionalCookies = page.getByRole("button", { name: "Reject Optional", exact: true });
+    await rejectOptionalCookies.waitFor({ state: "visible", timeout: 5_000 }).catch(() => undefined);
+    if (await rejectOptionalCookies.isVisible().catch(() => false)) {
+      await rejectOptionalCookies.click();
+      await expect(page.getByRole("dialog", { name: "Cookie and privacy preferences" })).toHaveCount(0);
+    }
+
     await expect(page.getByRole("button", { name: "Investor Portal", exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /Create Customer Account/i })).toBeVisible();
 
