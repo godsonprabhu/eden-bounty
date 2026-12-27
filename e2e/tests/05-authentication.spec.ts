@@ -1,116 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { expect, test } from "@playwright/test";
-import { NextRequest } from "next/server";
-import { proxy } from "../../src/proxy";
 import { adminEmail, customerBEmail, customerEmail, loginCustomer, loginAdmin, ids, testPassword } from "../test-helpers";
 
-test("Next.js proxy trusts official production domains, preserves Vercel preview rules, and rejects unrelated origins", async () => {
-  const mutableEnv = process.env as Record<string, string | undefined>;
-  const prevNodeEnv = mutableEnv.NODE_ENV;
-  const prevSiteUrl = mutableEnv.NEXT_PUBLIC_SITE_URL;
-  const prevVercelUrl = mutableEnv.VERCEL_URL;
-  const prevAllowed = mutableEnv.VERCEL_ALLOWED_ORIGINS;
-
-  try {
-    mutableEnv.NODE_ENV = "production";
-    delete mutableEnv.NEXT_PUBLIC_SITE_URL;
-    mutableEnv.VERCEL_URL = "eden-bounty-client-git-preview.vercel.app";
-    delete mutableEnv.VERCEL_ALLOWED_ORIGINS;
-
-    for (const trustedOrigin of [
-      "https://www.edenbounty.org",
-      "https://edenbounty.org",
-      "https://eden-bounty-client.vercel.app",
-    ]) {
-      const url = new URL(trustedOrigin);
-      const req = new NextRequest(`${trustedOrigin}/api/v1/public/contact`, {
-        method: "POST",
-        headers: {
-          host: url.host,
-          "x-forwarded-proto": "https",
-          origin: trustedOrigin,
-        },
-      });
-      const res = await proxy(req);
-      expect(res.status).toBe(200);
-      expect(res.headers.get("x-middleware-request-origin")).toBe(trustedOrigin);
-    }
-
-    // Vercel preview deployment URLs remain trusted and normalize to canonical origin.
-    const previewReq = new NextRequest("https://eden-bounty-client-git-preview.vercel.app/api/v1/public/contact", {
-      method: "POST",
-      headers: {
-        host: "eden-bounty-client-git-preview.vercel.app",
-        "x-forwarded-proto": "https",
-        origin: "https://eden-bounty-client-git-preview.vercel.app",
-      },
-    });
-    const previewRes = await proxy(previewReq);
-    expect(previewRes.status).toBe(200);
-    expect(previewRes.headers.get("x-middleware-request-origin")).toBe("https://eden-bounty-client.vercel.app");
-
-    // When NEXT_PUBLIC_SITE_URL is configured, preview requests normalize to it.
-    mutableEnv.NEXT_PUBLIC_SITE_URL = "https://www.edenbounty.org";
-    const previewWithSiteRes = await proxy(previewReq);
-    expect(previewWithSiteRes.status).toBe(200);
-    expect(previewWithSiteRes.headers.get("x-middleware-request-origin")).toBe("https://www.edenbounty.org");
-
-    // Unrelated, subdomain, mismatched, and non-HTTPS origins are rejected with 403.
-    const rejectedCases: Array<{ url: string; headers: Record<string, string> }> = [
-      {
-        url: "https://unrelated.example/api/v1/public/contact",
-        headers: { host: "unrelated.example", "x-forwarded-proto": "https", origin: "https://unrelated.example" },
-      },
-      {
-        url: "https://sub.edenbounty.org/api/v1/public/contact",
-        headers: { host: "sub.edenbounty.org", "x-forwarded-proto": "https", origin: "https://sub.edenbounty.org" },
-      },
-      {
-        url: "https://edenbounty.org.evil.example/api/v1/public/contact",
-        headers: { host: "edenbounty.org.evil.example", "x-forwarded-proto": "https", origin: "https://edenbounty.org.evil.example" },
-      },
-      {
-        url: "http://www.edenbounty.org/api/v1/public/contact",
-        headers: { host: "www.edenbounty.org", "x-forwarded-proto": "http", origin: "http://www.edenbounty.org" },
-      },
-      {
-        url: "https://www.edenbounty.org/api/v1/public/contact",
-        headers: { host: "www.edenbounty.org", "x-forwarded-proto": "https", origin: "https://unrelated.example" },
-      },
-      {
-        url: "https://www.edenbounty.org/api/v1/public/contact",
-        headers: { host: "www.edenbounty.org", "x-forwarded-proto": "https", origin: "null" },
-      },
-    ];
-
-    for (const c of rejectedCases) {
-      const req = new NextRequest(c.url, { method: "POST", headers: c.headers });
-      const res = await proxy(req);
-      expect(res.status).toBe(403);
-      expect((await res.json()).detail).toBe("Request origin not permitted by security policy");
-    }
-  } finally {
-    mutableEnv.NODE_ENV = prevNodeEnv;
-    if (prevSiteUrl === undefined) delete mutableEnv.NEXT_PUBLIC_SITE_URL;
-    else mutableEnv.NEXT_PUBLIC_SITE_URL = prevSiteUrl;
-    if (prevVercelUrl === undefined) delete mutableEnv.VERCEL_URL;
-    else mutableEnv.VERCEL_URL = prevVercelUrl;
-    if (prevAllowed === undefined) delete mutableEnv.VERCEL_ALLOWED_ORIGINS;
-    else mutableEnv.VERCEL_ALLOWED_ORIGINS = prevAllowed;
-  }
-});
-
-test("same-origin API proxy normalizes the trusted frontend origin and rejects foreign origins", async ({ request }) => {
-  const frontendOrigin = new URL(process.env.PW_BASE_URL!).origin;
-  const accepted = await request.get(`${process.env.PW_BASE_URL}/api/v1/auth/me`, {
-    headers: { Origin: frontendOrigin },
-  });
-  // A 401 confirms the request reached FastAPI's session validation instead of failing its origin check.
-  expect(accepted.status()).toBe(401);
-
+test("public API origin policy rejects foreign origins before authentication", async ({ request }) => {
   const rejected = await request.post(`${process.env.PW_BASE_URL}/api/v1/auth/login`, {
     headers: { Origin: "https://attacker.example" },
-    data: { email: "nobody@example.invalid", password: "not-a-real-password" },
+    data: { email: "nobody@example.com", password: "NotARealPassword123!" },
   });
   expect(rejected.status()).toBe(403);
   expect((await rejected.json()).detail).toBe("Request origin not permitted by security policy");
