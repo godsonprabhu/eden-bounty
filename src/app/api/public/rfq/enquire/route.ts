@@ -5,6 +5,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import {
   checkPublicRateLimit,
   generateReferenceNumber,
+  isAllowedPublicIntakeOrigin,
   sendResendNotification,
   stripHeaderInjection,
 } from "@/lib/public-intake";
@@ -28,6 +29,10 @@ const RfqSchema = z.object({
 });
 
 export async function POST(request: Request) {
+  if (!isAllowedPublicIntakeOrigin(request.headers)) {
+    return NextResponse.json({ detail: "Request origin not permitted by security policy" }, { status: 403 });
+  }
+
   const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "127.0.0.1";
   if (!checkPublicRateLimit(ip)) {
     return NextResponse.json({ detail: "Too many requests. Please try again later." }, { status: 429 });
