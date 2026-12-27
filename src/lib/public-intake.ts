@@ -1,8 +1,71 @@
 import crypto from "crypto";
+import { SITE_URL } from "@/config/site-url";
 
 const rateWindowMs = 60_000;
 const maxRequestsPerWindow = 10;
 const ipHits = new Map<string, number[]>();
+
+const normalizeOrigin = (value: string): string | null => {
+  try {
+    const parsed = new URL(value);
+    if (
+      !["http:", "https:"].includes(parsed.protocol) ||
+      parsed.username ||
+      parsed.password ||
+      parsed.pathname !== "/" ||
+      parsed.search ||
+      parsed.hash
+    ) return null;
+    return parsed.origin.toLowerCase();
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Mirrors the FastAPI state-changing request origin policy.
+ * Requests without Origin/Referer remain usable by server-to-server clients.
+ */
+export function isAllowedPublicIntakeOrigin(headers: Headers): boolean {
+  const originHeader = headers.get("origin");
+  const refererHeader = headers.get("referer");
+  if (originHeader === null && refererHeader === null) return true;
+
+  const candidate = originHeader !== null
+    ? originHeader.trim()
+    : (() => {
+        try {
+          return new URL(refererHeader!.trim()).origin;
+        } catch {
+          return "";
+        }
+      })();
+  const normalized = normalizeOrigin(candidate);
+  if (!normalized) return false;
+
+  const configured = [
+    SITE_URL,
+    ...(process.env.ALLOWED_ORIGINS || "").split(","),
+    ...(process.env.CORS_ORIGINS || "").split(","),
+    ...(process.env.PREVIEW_ORIGIN ? [process.env.PREVIEW_ORIGIN] : []),
+  ];
+  const allowed = new Set(configured.map((value) => normalizeOrigin(value.trim())).filter(Boolean));
+
+  // Local origins are accepted only in local development or the disposable CI stack.
+  if (process.env.NODE_ENV !== "production" || process.env.CI === "true") {
+    allowed.add("http://localhost:3000");
+    allowed.add("http://127.0.0.1:3000");
+    allowed.add("http://localhost:3001");
+    allowed.add("http://127.0.0.1:3001");
+  }
+
+  // Vercel preview deployments are accepted only for their exact assigned hostname.
+  if (process.env.VERCEL_ENV === "preview" && process.env.VERCEL_URL) {
+    allowed.add(normalizeOrigin(`https://${process.env.VERCEL_URL}`));
+  }
+
+  return allowed.has(normalized);
+}
 
 export function checkPublicRateLimit(ip: string): boolean {
   const now = Date.now();
@@ -17,7 +80,7 @@ export function checkPublicRateLimit(ip: string): boolean {
 }
 
 export function stripHeaderInjection(value: string): string {
-  return value.replace(/[\r\n]+/g, " ").trim();
+  return value.replace(/[\\r\\n]+/g, " ").trim();
 }
 
 export function generateReferenceNumber(prefix: "EB-RFQ" | "EB-CNT"): string {
