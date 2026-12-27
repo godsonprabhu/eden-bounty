@@ -57,12 +57,7 @@ const sections: LegalSection[] = [
               <td className="py-2.5 pr-4">Maintains authenticated investor portal sessions.</td>
               <td className="py-2.5">HTTP-only, Secure (prod), SameSite; session lifetime</td>
             </tr>
-            <tr>
-              <td className="py-2.5 pr-4 font-mono text-ink">eb_google_pkce</td>
-              <td className="py-2.5 pr-4">Strictly Necessary (Security)</td>
-              <td className="py-2.5 pr-4">Binds Google OAuth PKCE verifier and state during sign-in callback.</td>
-              <td className="py-2.5">HTTP-only, Secure (prod), SameSite=Lax; max 15 minutes (cleared on callback)</td>
-            </tr>
+
           </tbody>
         </table>
       </div>
