@@ -245,6 +245,99 @@ jobs:
             });
             if (duplicate.status !== 409) throw new Error(`Duplicate email was not rejected (HTTP ${duplicate.status})`);
             console.log("PASS: Next.js admin API rejects duplicate account email");
+
+            // Exercise both public intake routes against the staging database.
+            const rfqDivisionId = `ci-rfq-${suffix}`;
+            const contactDivisionId = "general-contact";
+            const rfqRef = `EB-RFQ-CI-${suffix}`;
+            const contactRef = `EB-CNT-CI-${suffix}`;
+            let createdRfqDivision = false;
+            let createdContactDivision = false;
+            async function rest(path, method = "GET", body) {
+              const r = await fetch(url + path, {
+                method,
+                headers: { apikey: service, Authorization: `Bearer ${service}`, "Content-Type": "application/json", Prefer: "return=representation" },
+                ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+              });
+              const text = await r.text(); let data = [];
+              try { data = text ? JSON.parse(text) : []; } catch {}
+              if (!r.ok) throw new Error(`Staging REST ${method} ${path} failed (HTTP ${r.status}): ${text.slice(0,300)}`);
+              return data;
+            }
+            try {
+              const contactDivisions = await rest(`/rest/v1/divisions?id=eq.${contactDivisionId}&select=id`);
+              if (!contactDivisions.length) {
+                await rest("/rest/v1/divisions", "POST", {
+                  id: contactDivisionId, code: "CI-CONTACT", name: "CI Contact Fixture",
+                  sector: "CI", accent_color: "#777777", is_active: true
+                });
+                createdContactDivision = true;
+              }
+              await rest("/rest/v1/divisions", "POST", {
+                id: rfqDivisionId, code: `CI-${suffix.slice(-8)}`, name: "CI RFQ Fixture",
+                sector: "CI", accent_color: "#777777", is_active: true
+              });
+              createdRfqDivision = true;
+
+              const rfqPayload = {
+                full_name: "CI RFQ Submission", company_name: "Eden Bounty CI",
+                business_email: `ci-rfq-${suffix}@example.invalid`, country: "India",
+                division_id: rfqDivisionId, product_focus: "Mineral water",
+                specifications: "Automated staging RFQ integration test"
+              };
+              const rfqResponse = await fetch(base + "/api/public/rfq/enquire", {
+                method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": `ci-rfq-key-${suffix}` },
+                body: JSON.stringify(rfqPayload)
+              });
+              const rfqData = await rfqResponse.json();
+              if (rfqResponse.status !== 201 || !rfqData.success || !rfqData.data?.reference_number) {
+                throw new Error(`RFQ staging submission failed (HTTP ${rfqResponse.status}): ${JSON.stringify(rfqData)}`);
+              }
+              const rfqRows = await rest(`/rest/v1/enquiries?reference_number=eq.${encodeURIComponent(rfqData.data.reference_number)}&select=id,reference_number,initial_division_id,quantity,unit_of_measurement`);
+              if (rfqRows.length !== 1 || rfqRows[0].initial_division_id !== rfqDivisionId || rfqRows[0].quantity !== null) {
+                throw new Error("RFQ staging database persistence or optional-field verification failed");
+              }
+              const rfqDuplicate = await fetch(base + "/api/public/rfq/enquire", {
+                method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": `ci-rfq-key-${suffix}` },
+                body: JSON.stringify(rfqPayload)
+              });
+              const rfqDuplicateData = await rfqDuplicate.json();
+              if (rfqDuplicate.status !== 201 || rfqDuplicateData.data?.reference_number !== rfqData.data.reference_number) {
+                throw new Error("RFQ idempotency replay did not return the original enquiry");
+              }
+              console.log("PASS: RFQ route accepts optional quantity/unit, persists staging record and enforces idempotency");
+
+              const contactPayload = {
+                full_name: "CI Contact Submission", company_name: "Eden Bounty CI",
+                business_email: `ci-contact-${suffix}@example.invalid`, country: "India",
+                subject: "General Contact", message: "Test test msg test - staging integration"
+              };
+              const contactResponse = await fetch(base + "/api/public/contact", {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(contactPayload)
+              });
+              const contactData = await contactResponse.json();
+              if (contactResponse.status !== 201 || !contactData.success || !contactData.data?.reference_number) {
+                throw new Error(`Contact staging submission failed (HTTP ${contactResponse.status}): ${JSON.stringify(contactData)}`);
+              }
+              const contactRows = await rest(`/rest/v1/enquiries?reference_number=eq.${encodeURIComponent(contactData.data.reference_number)}&select=id,reference_number,initial_division_id,specifications`);
+              if (contactRows.length !== 1 || contactRows[0].initial_division_id !== contactDivisionId ||
+                  contactRows[0].specifications !== contactPayload.message) {
+                throw new Error("Contact staging database persistence verification failed");
+              }
+              console.log("PASS: Contact route accepts client message and persists staging record");
+              await rest(`/rest/v1/enquiries?reference_number=in.(${encodeURIComponent(rfqData.data.reference_number)},${encodeURIComponent(contactData.data.reference_number)})`, "DELETE");
+              if (createdRfqDivision) await rest(`/rest/v1/divisions?id=eq.${rfqDivisionId}`, "DELETE");
+              if (createdContactDivision) await rest(`/rest/v1/divisions?id=eq.${contactDivisionId}`, "DELETE");
+              createdRfqDivision = false;
+              createdContactDivision = false;
+              console.log("PASS: RFQ and Contact staging fixtures cleaned up");
+            } catch (error) {
+              try { await rest(`/rest/v1/enquiries?reference_number=eq.${encodeURIComponent(rfqRef)}`, "DELETE"); } catch {}
+              try { if (createdRfqDivision) await rest(`/rest/v1/divisions?id=eq.${rfqDivisionId}`, "DELETE"); } catch {}
+              try { if (createdContactDivision) await rest(`/rest/v1/divisions?id=eq.${contactDivisionId}`, "DELETE"); } catch {}
+              throw error;
+            }
           } finally {
             if (customerId) {
               await supa(`/rest/v1/portal_users?id=eq.${customerId}`, "DELETE");
