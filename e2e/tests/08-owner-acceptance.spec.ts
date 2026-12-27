@@ -365,7 +365,7 @@ test.describe("Phase 8: Complete Local Owner Acceptance Testing", () => {
     );
     await page.getByRole("button", { name: "Log out" }).click();
     expect((await logoutResponse).ok()).toBe(true);
-    await page.waitForURL(/\\/investors\\/login/);
+    await page.waitForURL(/\/investors\/login/);
   });
 
   // =========================================================================
