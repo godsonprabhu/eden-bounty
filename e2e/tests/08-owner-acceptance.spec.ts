@@ -209,6 +209,12 @@ test.describe("Phase 8: Complete Local Owner Acceptance Testing", () => {
 
     // 3.1 Password Validation on Register
     await page.goto("/register");
+    // The consent banner intentionally blocks underlying controls until a preference is chosen.
+    // Reject optional cookies so the acceptance flow can exercise portal actions without the banner overlay.
+    const rejectOptionalCookies = page.getByRole("button", { name: "Reject Optional", exact: true });
+    if (await rejectOptionalCookies.isVisible().catch(() => false)) {
+      await rejectOptionalCookies.click();
+    }
     await expect(page.getByRole("heading", { name: /Register for Portal Access/i })).toBeVisible();
 
     // Public registration is customer-only; investor accounts are admin-provisioned.
