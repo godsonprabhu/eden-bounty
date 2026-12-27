@@ -27,6 +27,9 @@ export function createPageMetadata({
     title: absoluteTitle ? { absolute: title } : title,
     description,
     alternates: { canonical: canonicalUrl(path) },
+    // Public page metadata owns its indexing directive. Keeping this out of the root
+    // layout lets private route layouts emit a single noindex directive without duplicates.
+    robots: { index: true, follow: true, googleBot: { index: true, follow: true } },
     openGraph: {
       type: "website",
       locale: "en_MY",
