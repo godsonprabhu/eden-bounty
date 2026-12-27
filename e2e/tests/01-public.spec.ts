@@ -140,7 +140,7 @@ test("contact form submits successfully through same-origin proxy and rejects fo
 
   const confirmation = page.getByRole("region", { name: "Contact submission confirmation" });
   await expect(confirmation).toBeVisible();
-  await expect(confirmation).toContainText(/EB-CNT-/);
+  await expect(confirmation).toContainText(/EB-CON-/);
 
   const rejected = await request.post(`${process.env.PW_BASE_URL}/api/v1/public/contact`, {
     headers: { Origin: "https://unrelated-attacker.example" },
