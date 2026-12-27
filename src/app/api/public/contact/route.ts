@@ -16,7 +16,7 @@ const ContactSchema = z.object({
   contact_number: z.string().trim().max(50).optional().default("N/A"),
   country: z.string().trim().max(100).optional().default("N/A"),
   subject: z.string().trim().min(2).max(255).optional().default("General Contact"),
-  message: z.string().trim().min(2).max(5000),
+  message: z.string().trim().min(10).max(5000),
   website_url_hp: z.string().optional(),
 });
 
