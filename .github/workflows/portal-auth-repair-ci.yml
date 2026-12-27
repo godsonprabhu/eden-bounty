@@ -288,6 +288,19 @@ jobs:
             if (duplicate.status !== 409) throw new Error(`Duplicate email was not rejected (HTTP ${duplicate.status})`);
             console.log("PASS: Next.js admin API rejects duplicate account email");
 
+            // Foreign browser origins must be rejected before either public route touches storage.
+            for (const route of ["/api/public/contact", "/api/public/rfq/enquire"]) {
+              const rejected = await fetch(base + route, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", Origin: "https://untrusted.example" },
+                body: JSON.stringify({})
+              });
+              if (rejected.status !== 403) {
+                throw new Error(`Public intake origin policy failed for ${route} (HTTP ${rejected.status})`);
+              }
+            }
+            console.log("PASS: contact and RFQ routes reject foreign Origin headers before processing");
+
             // Exercise both public intake routes against the staging database.
             const rfqDivisionId = `ci-rfq-${suffix}`;
             const contactDivisionId = "general-contact";
