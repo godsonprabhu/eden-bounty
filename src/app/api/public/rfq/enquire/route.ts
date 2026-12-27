@@ -53,6 +53,27 @@ export async function POST(request: Request) {
       }, { status: 201 });
     }
 
+    // Legacy deployments persist enquiries through FastAPI/PostgreSQL.
+    // Supabase deployments use the service-role path below.
+    if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH !== "true") {
+      const backendUrl = process.env.INTERNAL_BACKEND_URL;
+      if (!backendUrl) {
+        return NextResponse.json({ detail: "Enquiry service is not configured." }, { status: 503 });
+      }
+      const upstream = await fetch(new URL("/api/v1/public/rfq/enquire", backendUrl), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(request.headers.get("origin") ? { Origin: request.headers.get("origin")! } : {}),
+          ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+        },
+        body: JSON.stringify({ ...d, idempotency_key: idempotencyKey }),
+        cache: "no-store",
+      });
+      const body = await upstream.json().catch(() => ({ detail: "Enquiry service returned an invalid response." }));
+      return NextResponse.json(body, { status: upstream.status, headers: { "Cache-Control": "no-store" } });
+    }
+
     const admin = createSupabaseAdminClient();
 
     if (idempotencyKey) {
