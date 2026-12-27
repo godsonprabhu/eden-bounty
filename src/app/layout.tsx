@@ -89,17 +89,6 @@ export const metadata: Metadata = {
       "Malaysia-based wholesale trading and commercial services for business buyers.",
     images: ["/images/hero/hero-industrial.jpg"],
   },
-  robots: {
-    index: true,
-    follow: true,
-    googleBot: {
-      index: true,
-      follow: true,
-      "max-video-preview": -1,
-      "max-image-preview": "large",
-      "max-snippet": -1,
-    },
-  },
   verification: {
     google: normalizeGoogleSiteVerification(process.env.GOOGLE_SITE_VERIFICATION),
   },
