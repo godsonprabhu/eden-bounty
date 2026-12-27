@@ -327,92 +327,45 @@ test.describe("Phase 8: Complete Local Owner Acceptance Testing", () => {
   // =========================================================================
   // 4. INVESTOR ACCEPTANCE: REGISTRATION, DEDICATED LOGIN, ISOLATION
   // =========================================================================
-  test("4. Investor acceptance: registration, email verification, dedicated login, documents, tenant isolation", async ({
-    page,
-  }) => {
+  test("4. Investor acceptance: public self-registration is blocked; provisioned investor login, documents, and tenant isolation", async ({ page }) => {
     test.setTimeout(90_000);
 
-    // 4.1 Register as Investor
+    // Investor access is admin-provisioned. Public registration must not expose an
+    // investor role selector or a public investor account-creation workflow.
     await page.goto("/register");
-    await page.getByRole("button", { name: "Investor Portal", exact: true }).click();
-    await page.locator('input[name="fullName"]').fill("Institutional Investor QA");
-    const disposableInvestorEmail = `owner-investor-${Date.now()}@example.com`;
-    await page.locator('input[name="email"]').fill(disposableInvestorEmail);
-    await page.locator('input[name="password"]').fill("ValidInvestorPass123!");
-    await page.locator('input[name="confirmPassword"]').fill("ValidInvestorPass123!");
-    await page.locator('input[name="termsAccepted"]').check();
-    const registerResponse = page.waitForResponse(
-      (resp) => resp.url().includes("/api/v1/auth/register") && resp.request().method() === "POST"
-    );
-    await page.getByRole("button", { name: /Create Investor Account/i }).click();
-    const regResp = await registerResponse;
-    expect(regResp.status()).toBe(201);
-    const regBody = await regResp.json();
+    await expect(page.getByRole("heading", { name: /Register for Portal Access/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Investor Portal", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Create Customer Account/i })).toBeVisible();
 
-    // Security: Verify public registration does NOT leak tokens and link is not displayed
-    expect(regBody?.data?.verification_link).toBeFalsy();
-    await expect(page.getByText(/Registration Successful/i)).toBeVisible();
-    await expect(page.getByRole("link", { name: /Verify Email Address Now/i })).toHaveCount(0);
-    await expect(page.locator("body")).not.toContainText("token=");
-
-    // Verify unverified investor login block on /investors/login
-    await page.goto("/investors/login");
-    const unverifiedInvForm = page.getByRole("form", { name: "Investor sign in" });
-    await unverifiedInvForm.getByLabel("Email").fill(disposableInvestorEmail);
-    await unverifiedInvForm.locator('input[autocomplete="current-password"]').fill("ValidInvestorPass123!");
-    await unverifiedInvForm.getByRole("button", { name: "Sign in" }).click();
-    await expect(page.getByText(/Please verify your email address before signing in/i)).toBeVisible();
-    await expect(page).toHaveURL(/\/investors\/login/);
-
-    // Verify email using local administrative CLI workflow
-    const verifyLink = getVerificationLinkCLI(disposableInvestorEmail);
-    await page.goto(verifyLink);
-    await expect(page).toHaveURL(/\/verify-email[#?]token=/);
-    await expect(page.getByText(/Email Verified Successfully/i)).toBeVisible({ timeout: 20_000 });
-
-    // 4.2 Log in via dedicated /investors/login
-    await page.goto("/investors/login");
-    const investorForm = page.getByRole("form", { name: "Investor sign in" });
-    await investorForm.getByLabel("Email").fill(disposableInvestorEmail);
-    await investorForm.locator('input[autocomplete="current-password"]').fill("ValidInvestorPass123!");
-    await investorForm.getByRole("button", { name: "Sign in" }).click();
-
-    // Redirects to /investors/portal
-    await page.waitForURL(/\/investors\/portal(?:\/|$|\?)/);
+    // Authenticate with the seeded, administrator-provisioned investor fixture.
+    await loginInvestor(page);
     await expect(page.getByRole("heading", { name: "Financial Highlights" })).toBeVisible();
-    await expect(page.getByText("Institutional Investor QA")).toBeVisible();
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, "investor-portal-desktop.png"), fullPage: false });
 
-    // 4.3 Log out disposable investor
+    const base = process.env.PW_BASE_URL!;
+
+    // Investor can download their own document.
+    const downloadDocA = await page.request.get(`${base}/api/v1/investor/documents/${ids.documentAId}/download`);
+    expect(downloadDocA.status()).toBe(200);
+    expect(downloadDocA.headers()["content-type"]).toContain("application/pdf");
+
+    // Investor B's document remains isolated.
+    const downloadDocB = await page.request.get(`${base}/api/v1/investor/documents/${ids.documentBId}/download`);
+    expect(downloadDocB.status()).toBe(404);
+
+    // Investor cannot access customer-only data.
+    const customerAccess = await page.evaluate(async ({ url }) => {
+      const response = await fetch(url, { credentials: "include" });
+      return response.status;
+    }, { url: `${base}/api/v1/customer/orders` });
+    expect(customerAccess).toBe(401);
+
     const logoutResponse = page.waitForResponse(
       (resp) => resp.url().includes("/api/v1/investor/logout") && resp.request().method() === "POST"
     );
     await page.getByRole("button", { name: "Log out" }).click();
     expect((await logoutResponse).ok()).toBe(true);
-    await page.waitForURL(/\/investors\/login/);
-
-    // 4.4 Log in as Seeded Investor A to test document download isolation
-    await loginInvestor(page);
-
-    // Download permitted document A
-    const base = process.env.PW_BASE_URL!;
-    const downloadDocA = await page.request.get(`${base}/api/v1/investor/documents/${ids.documentAId}/download`);
-    expect(downloadDocA.status()).toBe(200);
-    expect(downloadDocA.headers()["content-type"]).toContain("application/pdf");
-
-    // Attempt to download Document B (owned by Investor B) -> expect 404
-    const downloadDocB = await page.request.get(`${base}/api/v1/investor/documents/${ids.documentBId}/download`);
-    expect(downloadDocB.status()).toBe(404);
-
-    // Boundary: Investor cannot access customer orders (strictly HTTP 401 without customer session)
-    const customerAccess = await page.evaluate(
-      async ({ url }) => {
-        const response = await fetch(url, { credentials: "include" });
-        return response.status;
-      },
-      { url: `${base}/api/v1/customer/orders` }
-    );
-    expect(customerAccess).toBe(401);
+    await page.waitForURL(/\\/investors\\/login/);
   });
 
   // =========================================================================
