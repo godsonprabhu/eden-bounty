@@ -9,6 +9,13 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
+  // The isolated Playwright harness exercises legacy FastAPI sessions.
+  // Supabase route gating is enabled only when the deployment explicitly
+  // selects Supabase Auth; production remains protected with its true flag.
+  if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH !== "true") {
+    return NextResponse.next();
+  }
+
   let response = NextResponse.next({ request });
   const refreshedCookies: Array<{
     name: string;
