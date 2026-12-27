@@ -61,7 +61,8 @@ export function isAllowedPublicIntakeOrigin(headers: Headers): boolean {
 
   // Vercel preview deployments are accepted only for their exact assigned hostname.
   if (process.env.VERCEL_ENV === "preview" && process.env.VERCEL_URL) {
-    allowed.add(normalizeOrigin(`https://${process.env.VERCEL_URL}`));
+    const previewOrigin = normalizeOrigin(`https://${process.env.VERCEL_URL}`);
+    if (previewOrigin) allowed.add(previewOrigin);
   }
 
   return allowed.has(normalized);
