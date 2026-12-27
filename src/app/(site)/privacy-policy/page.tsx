@@ -7,7 +7,7 @@ import { createPageMetadata, webPageStructuredData } from "@/lib/seo";
 const seo = {
   title: "Privacy Policy",
   description:
-    "How EDEN BOUNTY Sdn. Bhd. collects, processes, stores, and protects personal data across its website, commercial enquiries, customer portal, investor portal, and Google OAuth sign-in under Malaysian PDPA 2010 principles.",
+    "How EDEN BOUNTY Sdn. Bhd. collects, processes, stores, and protects personal data across its website, commercial enquiries, customer portal, and investor portal under Malaysian PDPA 2010 principles.",
   path: "/privacy-policy",
 };
 
