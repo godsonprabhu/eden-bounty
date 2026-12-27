@@ -41,6 +41,37 @@ export async function POST(request: Request) {
       }, { status: 201 });
     }
 
+    // Legacy deployments persist contact enquiries through FastAPI/PostgreSQL.
+    // Supabase deployments use the service-role path below.
+    if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH !== "true") {
+      const backendUrl = process.env.INTERNAL_BACKEND_URL;
+      if (!backendUrl) {
+        return NextResponse.json({ detail: "Contact service is not configured." }, { status: 503 });
+      }
+      const nameParts = d.full_name.trim().split(/\s+/);
+      const firstName = nameParts.shift() || "";
+      const lastName = nameParts.join(" ") || firstName;
+      const upstream = await fetch(new URL("/api/v1/public/contact", backendUrl), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(request.headers.get("origin") ? { Origin: request.headers.get("origin")! } : {}),
+        },
+        body: JSON.stringify({
+          first_name: firstName,
+          last_name: lastName,
+          email: d.business_email,
+          company_name: d.company_name || "Individual",
+          country: d.country || "N/A",
+          comments: d.message,
+          website_url_hp: d.website_url_hp,
+        }),
+        cache: "no-store",
+      });
+      const body = await upstream.json().catch(() => ({ detail: "Contact service returned an invalid response." }));
+      return NextResponse.json(body, { status: upstream.status, headers: { "Cache-Control": "no-store" } });
+    }
+
     const admin = createSupabaseAdminClient();
     const refNum = generateReferenceNumber("EB-CNT");
     const { error } = await admin.from("enquiries").insert({
