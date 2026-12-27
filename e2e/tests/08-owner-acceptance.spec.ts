@@ -339,7 +339,8 @@ test.describe("Phase 8: Complete Local Owner Acceptance Testing", () => {
 
     // Authenticate with the seeded, administrator-provisioned investor fixture.
     await loginInvestor(page);
-    await expect(page.getByRole("heading", { name: "Financial Highlights" })).toBeVisible();
+    // The current investor portal opens on the Overview section; Financial Highlights is a separate sidebar section.
+    await expect(page.getByRole("heading", { name: /Investor Overview/i })).toBeVisible();
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, "investor-portal-desktop.png"), fullPage: false });
 
     const base = process.env.PW_BASE_URL!;
