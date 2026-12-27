@@ -102,7 +102,7 @@ export async function proxy(request: NextRequest) {
     loginUrl.pathname = pathname.startsWith("/investors/portal")
       ? "/investors/login"
       : "/login";
-    loginUrl.searchParams.set("next", pathname);
+    loginUrl.searchParams.set("returnUrl", `${pathname}${request.nextUrl.search}`);
     const redirect = NextResponse.redirect(loginUrl);
     // Preserve Supabase cookie clears/rotations even on auth redirects.
     refreshedCookies.forEach(({ name, value, options }) => {
