@@ -6,7 +6,7 @@ import { createPageMetadata, webPageStructuredData } from "@/lib/seo";
 const seo = {
   title: "Cookie Policy",
   description:
-    "Exact cookies and browser storage used by EDEN BOUNTY Sdn. Bhd. for authentication, OAuth PKCE security, theme preferences, and consent management.",
+    "Exact cookies and browser storage used by EDEN BOUNTY Sdn. Bhd. for authentication, theme preferences, and consent management.",
   path: "/cookie-policy",
 };
 
@@ -109,7 +109,7 @@ const sections: LegalSection[] = [
       <>
         <p>
           Strictly necessary cookies cannot be disabled because they are required for secure sign-in, CSRF protection,
-          and OAuth PKCE verification. You can review or update your optional cookie preferences at any time using the
+          and session verification. You can review or update your optional cookie preferences at any time using the
           button below or the Cookie Preferences link in the site footer.
         </p>
         <div className="pt-2">
