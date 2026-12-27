@@ -17,8 +17,8 @@ const RfqSchema = z.object({
   country: z.string().trim().min(2).max(100),
   division_id: z.string().trim().min(1).max(100),
   product_focus: z.string().trim().min(1).max(255),
-  quantity: z.coerce.number().positive(),
-  unit_of_measurement: z.string().trim().min(1).max(50),
+  quantity: z.preprocess((value) => value === "" || value === null ? undefined : value, z.coerce.number().positive().optional()),
+  unit_of_measurement: z.string().trim().min(1).max(50).optional(),
   specifications: z.string().trim().max(5000).optional().default(""),
   additional_notes: z.string().trim().max(2000).optional(),
   preferred_incoterm: z.string().trim().max(50).optional(),
@@ -41,6 +41,11 @@ export async function POST(request: Request) {
     }
 
     const d = parsed.data;
+    const headerIdempotencyKey = request.headers.get("Idempotency-Key")?.trim();
+    const idempotencyKey = d.idempotency_key || headerIdempotencyKey || undefined;
+    if (idempotencyKey && idempotencyKey.length > 128) {
+      return NextResponse.json({ detail: "Invalid idempotency key." }, { status: 422 });
+    }
     if (d.website_url_hp) {
       return NextResponse.json({
         success: true,
@@ -49,13 +54,12 @@ export async function POST(request: Request) {
     }
 
     const admin = createSupabaseAdminClient();
-    const idempotencyKey = d.idempotency_key || crypto.randomUUID();
 
-    if (d.idempotency_key) {
+    if (idempotencyKey) {
       const { data: existing } = await admin
         .from("enquiries")
         .select("reference_number, status")
-        .eq("idempotency_key", d.idempotency_key)
+        .eq("idempotency_key", idempotencyKey)
         .maybeSingle();
       if (existing) {
         return NextResponse.json({
@@ -81,15 +85,15 @@ export async function POST(request: Request) {
       initial_division_id: d.division_id,
       current_division_id: d.division_id,
       product_focus: stripHeaderInjection(d.product_focus),
-      quantity: d.quantity,
-      unit_of_measurement: stripHeaderInjection(d.unit_of_measurement),
+      quantity: d.quantity ?? null,
+      unit_of_measurement: d.unit_of_measurement ? stripHeaderInjection(d.unit_of_measurement) : null,
       specifications: d.specifications,
       additional_notes: d.additional_notes ?? null,
       preferred_incoterm: d.preferred_incoterm ?? null,
       target_destination_port: d.target_destination_port ?? null,
       status: "NEW",
       source_ip: ip,
-      idempotency_key: idempotencyKey,
+      idempotency_key: idempotencyKey || crypto.randomUUID(),
     });
 
     if (error) {
