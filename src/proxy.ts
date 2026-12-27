@@ -5,18 +5,39 @@ const PROTECTED_PREFIXES = ["/admin", "/account", "/investors/portal"];
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  // Generate a per-request nonce and pass the policy to Next.js so framework
+  // scripts receive the same nonce that browsers enforce in the response CSP.
+  const nonceBytes = crypto.getRandomValues(new Uint8Array(16));
+  const nonce = btoa(String.fromCharCode(...nonceBytes));
+  const csp = [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https:`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https:",
+    "font-src 'self' data: https:",
+    "connect-src 'self' https: wss:",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join("; ");
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set("x-nonce", nonce);
+  requestHeaders.set("Content-Security-Policy", csp);
+  let response = NextResponse.next({ request: { headers: requestHeaders } });
+  response.headers.set("Content-Security-Policy", csp);
+
   if (!PROTECTED_PREFIXES.some((prefix) => pathname.startsWith(prefix))) {
-    return NextResponse.next();
+    return response;
   }
 
   // The isolated Playwright harness exercises legacy FastAPI sessions.
   // Supabase route gating is enabled only when the deployment explicitly
   // selects Supabase Auth; production remains protected with its true flag.
   if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH !== "true") {
-    return NextResponse.next();
+    return response;
   }
-
-  let response = NextResponse.next({ request });
   const refreshedCookies: Array<{
     name: string;
     value: string;
@@ -43,7 +64,8 @@ export async function proxy(request: NextRequest) {
           request.cookies.set(name, value);
           refreshedCookies.push({ name, value, options: options ?? {} });
         });
-        response = NextResponse.next({ request });
+        response = NextResponse.next({ request: { headers: requestHeaders } });
+        response.headers.set("Content-Security-Policy", csp);
         refreshedCookies.forEach(({ name, value, options }) => {
           response.cookies.set(name, value, options);
         });
@@ -98,5 +120,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/admin/:path*", "/account/:path*", "/investors/portal/:path*"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
 };
