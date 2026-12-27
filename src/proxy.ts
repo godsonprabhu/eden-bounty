@@ -10,13 +10,32 @@ export async function proxy(request: NextRequest) {
   // scripts receive the same nonce that browsers enforce in the response CSP.
   const nonceBytes = crypto.getRandomValues(new Uint8Array(16));
   const nonce = btoa(String.fromCharCode(...nonceBytes));
+  // Next.js development runtime uses eval for webpack/HMR and opens a
+  // WebSocket for hot reload. Without these development-only sources, the
+  // browser cannot hydrate React: forms stay disabled, consent UI never mounts,
+  // and every interactive acceptance flow appears broken. Production remains
+  // nonce-only and does not receive unsafe-eval.
+  const isDevelopment = process.env.NODE_ENV !== "production";
+  const scriptSources = [
+    "'self'",
+    `'nonce-${nonce}'`,
+    "'strict-dynamic'",
+    "https:",
+    ...(isDevelopment ? ["'unsafe-eval'"] : []),
+  ];
+  const connectSources = [
+    "'self'",
+    "https:",
+    "wss:",
+    ...(isDevelopment ? ["ws:"] : []),
+  ];
   const csp = [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https:`,
+    `script-src ${scriptSources.join(" ")}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https:",
     "font-src 'self' data: https:",
-    "connect-src 'self' https: wss:",
+    `connect-src ${connectSources.join(" ")}`,
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
