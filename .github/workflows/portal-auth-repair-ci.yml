@@ -221,9 +221,21 @@ jobs:
             customerId = created.data.id;
             const authUser = await supa(`/auth/v1/admin/users/${customerId}`);
             const profiles = await supa(`/rest/v1/portal_users?id=eq.${customerId}&select=id,email,role,auth_provider,is_active`);
-            if (authUser.user?.app_metadata?.role !== "CUSTOMER" ||
-                profiles.length !== 1 || profiles[0].id !== customerId ||
-                profiles[0].role !== "CUSTOMER" || profiles[0].auth_provider !== "SUPABASE") {
+            const authRecord = authUser.user ?? authUser;
+            const authRoleMatches = authRecord.app_metadata?.role === "CUSTOMER";
+            const profileMatches = profiles.length === 1 &&
+              profiles[0].id === customerId &&
+              profiles[0].role === "CUSTOMER" &&
+              profiles[0].auth_provider === "SUPABASE";
+            if (!authRoleMatches || !profileMatches) {
+              console.error("Provisioning verification diagnostics:", {
+                authUserShape: Object.keys(authUser),
+                authRoleMatches,
+                profileCount: profiles.length,
+                profileIdMatches: profiles[0]?.id === customerId,
+                profileRole: profiles[0]?.role ?? null,
+                profileProvider: profiles[0]?.auth_provider ?? null,
+              });
               throw new Error("Auth identity and portal profile UUID/role/provider do not match");
             }
             console.log("PASS: Next.js admin API creates matching Auth identity and CUSTOMER profile");
