@@ -15,7 +15,7 @@ test("public legal pages, footer links, registration links, and cookie consent p
   await page.goto("/cookie-policy");
   await expect(page.getByRole("heading", { name: "Cookie Policy" })).toBeVisible();
   await expect(page.getByText("eb_investor_session").first()).toBeVisible();
-  await expect(page.getByText("eb_google_pkce").first()).toBeVisible();
+  await expect(page.getByText("eb_google_pkce")).toHaveCount(0);
 
   await page.goto("/investor-terms");
   await expect(page.getByRole("heading", { name: "Investor Portal Terms" })).toBeVisible();
@@ -58,7 +58,7 @@ test("public legal pages, footer links, registration links, and cookie consent p
   await expect(page.locator("a[href='/privacy-policy']").first()).toBeVisible();
 });
 
-test("rejecting optional cookies preserves investor authentication, Google OAuth button, and Investor Alerts consent", async ({ page }) => {
+test("rejecting optional cookies preserves portal authentication and Investor Alerts consent", async ({ page }) => {
   await page.goto("/investors/login");
   const consentDialog = page.getByRole("dialog", { name: "Cookie and privacy preferences" });
   if (await consentDialog.isVisible()) {
