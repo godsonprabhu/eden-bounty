@@ -249,8 +249,8 @@ jobs:
             // Exercise both public intake routes against the staging database.
             const rfqDivisionId = `ci-rfq-${suffix}`;
             const contactDivisionId = "general-contact";
-            const rfqRef = `EB-RFQ-CI-${suffix}`;
-            const contactRef = `EB-CNT-CI-${suffix}`;
+            let rfqReference = null;
+            let contactReference = null;
             let createdRfqDivision = false;
             let createdContactDivision = false;
             async function rest(path, method = "GET", body) {
@@ -293,7 +293,8 @@ jobs:
               if (rfqResponse.status !== 201 || !rfqData.success || !rfqData.data?.reference_number) {
                 throw new Error(`RFQ staging submission failed (HTTP ${rfqResponse.status}): ${JSON.stringify(rfqData)}`);
               }
-              const rfqRows = await rest(`/rest/v1/enquiries?reference_number=eq.${encodeURIComponent(rfqData.data.reference_number)}&select=id,reference_number,initial_division_id,quantity,unit_of_measurement`);
+              rfqReference = rfqData.data.reference_number;
+              const rfqRows = await rest(`/rest/v1/enquiries?reference_number=eq.${encodeURIComponent(rfqReference)}&select=id,reference_number,initial_division_id,quantity,unit_of_measurement`);
               if (rfqRows.length !== 1 || rfqRows[0].initial_division_id !== rfqDivisionId || rfqRows[0].quantity !== null) {
                 throw new Error("RFQ staging database persistence or optional-field verification failed");
               }
@@ -302,7 +303,7 @@ jobs:
                 body: JSON.stringify(rfqPayload)
               });
               const rfqDuplicateData = await rfqDuplicate.json();
-              if (rfqDuplicate.status !== 201 || rfqDuplicateData.data?.reference_number !== rfqData.data.reference_number) {
+              if (rfqDuplicate.status !== 201 || rfqDuplicateData.data?.reference_number !== rfqReference) {
                 throw new Error("RFQ idempotency replay did not return the original enquiry");
               }
               console.log("PASS: RFQ route accepts optional quantity/unit, persists staging record and enforces idempotency");
@@ -320,20 +321,22 @@ jobs:
               if (contactResponse.status !== 201 || !contactData.success || !contactData.data?.reference_number) {
                 throw new Error(`Contact staging submission failed (HTTP ${contactResponse.status}): ${JSON.stringify(contactData)}`);
               }
-              const contactRows = await rest(`/rest/v1/enquiries?reference_number=eq.${encodeURIComponent(contactData.data.reference_number)}&select=id,reference_number,initial_division_id,specifications`);
+              contactReference = contactData.data.reference_number;
+              const contactRows = await rest(`/rest/v1/enquiries?reference_number=eq.${encodeURIComponent(contactReference)}&select=id,reference_number,initial_division_id,specifications`);
               if (contactRows.length !== 1 || contactRows[0].initial_division_id !== contactDivisionId ||
                   contactRows[0].specifications !== contactPayload.message) {
                 throw new Error("Contact staging database persistence verification failed");
               }
               console.log("PASS: Contact route accepts client message and persists staging record");
-              await rest(`/rest/v1/enquiries?reference_number=in.(${encodeURIComponent(rfqData.data.reference_number)},${encodeURIComponent(contactData.data.reference_number)})`, "DELETE");
+              await rest(`/rest/v1/enquiries?reference_number=in.(${encodeURIComponent(rfqReference)},${encodeURIComponent(contactReference)})`, "DELETE");
               if (createdRfqDivision) await rest(`/rest/v1/divisions?id=eq.${rfqDivisionId}`, "DELETE");
               if (createdContactDivision) await rest(`/rest/v1/divisions?id=eq.${contactDivisionId}`, "DELETE");
               createdRfqDivision = false;
               createdContactDivision = false;
               console.log("PASS: RFQ and Contact staging fixtures cleaned up");
             } catch (error) {
-              try { await rest(`/rest/v1/enquiries?reference_number=eq.${encodeURIComponent(rfqRef)}`, "DELETE"); } catch {}
+              try { if (rfqReference) await rest(`/rest/v1/enquiries?reference_number=eq.${encodeURIComponent(rfqReference)}`, "DELETE"); } catch {}
+              try { if (contactReference) await rest(`/rest/v1/enquiries?reference_number=eq.${encodeURIComponent(contactReference)}`, "DELETE"); } catch {}
               try { if (createdRfqDivision) await rest(`/rest/v1/divisions?id=eq.${rfqDivisionId}`, "DELETE"); } catch {}
               try { if (createdContactDivision) await rest(`/rest/v1/divisions?id=eq.${contactDivisionId}`, "DELETE"); } catch {}
               throw error;
