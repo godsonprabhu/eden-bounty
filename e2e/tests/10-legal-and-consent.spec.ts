@@ -6,7 +6,7 @@ test("public legal pages, footer links, registration links, and cookie consent p
   await page.goto("/privacy-policy");
   await expect(page.getByRole("heading", { name: "Privacy Policy" })).toBeVisible();
   await expect(page.getByText(/PDPA/i).first()).toBeVisible();
-  await expect(page.getByText(/Google OAuth 2\.0/i).first()).toBeVisible();
+  await expect(page.getByText(/Google OAuth/i)).toHaveCount(0);
   await expect(page.getByText("info@edenbounty.org").first()).toBeVisible();
 
   await page.goto("/terms");
@@ -65,9 +65,9 @@ test("rejecting optional cookies preserves portal authentication and Investor Al
     await consentDialog.getByRole("button", { name: "Reject Optional" }).click();
   }
 
-  // Google OAuth button remains functional on Customer Login (/login), not on Investor Login
+  // Google sign-in is intentionally unavailable across all portals.
   await page.goto("/login");
-  await expect(page.getByRole("button", { name: /Continue with Google/i })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Continue with Google/i })).toHaveCount(0);
 
   await page.goto("/investors/login");
   await expect(page.locator("#main").getByRole("link", { name: "Investor Terms" })).toBeVisible();
