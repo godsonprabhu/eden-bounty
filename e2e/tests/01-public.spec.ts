@@ -16,7 +16,7 @@ test("public navigation and active divisions render", async ({ page }) => {
 
 test("public SEO metadata, sitemap, robots rules, and private noindex are correct", async ({ page }) => {
   test.setTimeout(90_000);
-  const canonicalBase = "https://eden-bounty-client.vercel.app";
+  const canonicalBase = "https://eden-bounty.vercel.app";
   await page.goto("/");
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", canonicalBase);
   await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /Malaysia-based wholesale trading company/);
@@ -104,7 +104,7 @@ test("RFQ enforces required fields and submits synthetic data", async ({ page })
   await expect(page.getByRole("button", { name: /Submit Official RFQ Online/ })).toBeVisible();
 
   const submitted = page.waitForResponse((response) =>
-    response.url().includes("/api/v1/public/rfq/enquire") && response.request().method() === "POST",
+    response.url().includes("/api/public/rfq/enquire") && response.request().method() === "POST",
   );
   await page.getByRole("button", { name: /Submit Official RFQ Online/ }).click();
   const response = await submitted;
@@ -132,7 +132,7 @@ test("contact form submits successfully through same-origin proxy and rejects fo
   await page.locator('textarea[name="comments"]').fill("Requesting corporate liaison contact for commercial partnership.");
 
   const submitted = page.waitForResponse((response) =>
-    response.url().includes("/api/v1/public/contact") && response.request().method() === "POST",
+    response.url().includes("/api/public/contact") && response.request().method() === "POST",
   );
   await page.getByRole("button", { name: /Send Message/ }).click();
   const response = await submitted;
@@ -140,7 +140,7 @@ test("contact form submits successfully through same-origin proxy and rejects fo
 
   const confirmation = page.getByRole("region", { name: "Contact submission confirmation" });
   await expect(confirmation).toBeVisible();
-  await expect(confirmation).toContainText(/EB-CON-/);
+  await expect(confirmation).toContainText(/EB-CNT-/);
 
   const rejected = await request.post(`${process.env.PW_BASE_URL}/api/v1/public/contact`, {
     headers: { Origin: "https://unrelated-attacker.example" },
