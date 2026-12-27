@@ -66,11 +66,19 @@ test("public SEO metadata, sitemap, robots rules, and private noindex are correc
 
   for (const privatePath of ["/login", "/register", "/forgot-password", "/reset-password", "/verify-email", "/auth/google/callback", "/investors/login"]) {
     await page.goto(privatePath, { waitUntil: "domcontentloaded" });
-    await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+    const robotsDirectives = await page.locator('meta[name="robots"]').evaluateAll((elements) =>
+      elements.map((element) => element.getAttribute("content") ?? ""),
+    );
+    expect(robotsDirectives.length).toBeGreaterThan(0);
+    expect(robotsDirectives.every((content) => /noindex/i.test(content))).toBe(true);
   }
 
   await loginAdmin(page);
-  await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+  const adminRobotsDirectives = await page.locator('meta[name="robots"]').evaluateAll((elements) =>
+    elements.map((element) => element.getAttribute("content") ?? ""),
+  );
+  expect(adminRobotsDirectives.length).toBeGreaterThan(0);
+  expect(adminRobotsDirectives.every((content) => /noindex/i.test(content))).toBe(true);
 });
 
 test("about and services pages are reachable from the public navigation", async ({ page }) => {
