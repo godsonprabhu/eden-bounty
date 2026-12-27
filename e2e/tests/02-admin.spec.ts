@@ -112,7 +112,7 @@ test("guest contact form submission persists and appears in Admin Commercial Enq
   await page.locator('textarea[name="comments"]').fill(comments);
 
   const submitted = page.waitForResponse((response) =>
-    response.url().includes("/api/v1/public/contact") && response.request().method() === "POST",
+    response.url().includes("/api/public/contact") && response.request().method() === "POST",
   );
   await page.getByRole("button", { name: /Send Message/ }).click();
   const response = await submitted;
