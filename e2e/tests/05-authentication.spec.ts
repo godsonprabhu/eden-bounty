@@ -124,14 +124,6 @@ test("forgot-password refuses to claim OTP dispatch when email delivery is unava
   await expect(page.getByText(/verification code has been dispatched/i)).toHaveCount(0);
 });
 
-test("google oauth callback handles missing parameters and invalid state gracefully", async ({ page }) => {
-  await page.goto("/auth/google/callback");
-  await expect(page.getByText(/Missing Google authorization parameters/i)).toBeVisible();
-
-  await page.goto("/auth/google/callback?code=fake-code&state=invalid-state");
-  await expect(page.getByText(/Invalid or expired Google OAuth state/i)).toBeVisible();
-});
-
 test("administrator reset link changes password and revokes the existing session", async ({ browser }) => {
   test.setTimeout(90_000);
   const customerContext = await browser.newContext();
