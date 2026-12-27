@@ -26,7 +26,7 @@ export default function AdminDashboardLayout({
   // Protected route enforcement & First Login password change requirement
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
-      router.replace("/login");
+      router.replace(`/login?returnUrl=${encodeURIComponent(pathname || "/admin")}`);
     } else if (
       !isLoading &&
       isAuthenticated &&
