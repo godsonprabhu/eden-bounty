@@ -211,8 +211,8 @@ test.describe("Phase 8: Complete Local Owner Acceptance Testing", () => {
     await page.goto("/register");
     await expect(page.getByRole("heading", { name: /Register for Portal Access/i })).toBeVisible();
 
-    // Select Customer
-    await page.getByRole("button", { name: "Customer Portal", exact: true }).click();
+    // Public registration is customer-only; investor accounts are admin-provisioned.
+    await expect(page.getByRole("button", { name: "Investor Portal", exact: true })).toHaveCount(0);
 
     // Fill details
     await page.locator('input[name="fullName"]').fill("Test Customer Candidate");
@@ -260,7 +260,6 @@ test.describe("Phase 8: Complete Local Owner Acceptance Testing", () => {
 
     // 3.4 Duplicate email registration conflict
     await page.goto("/register");
-    await page.getByRole("button", { name: "Customer Portal", exact: true }).click();
     await page.locator('input[name="fullName"]').fill("Duplicate Customer");
     await page.locator('input[name="email"]').fill(disposableCustomerEmail);
     await page.locator('input[name="password"]').fill("ValidCustomerPass123!");
