@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { MessageSquare, X, Send, Plus, ArrowLeft, Loader2 } from "lucide-react";
 
@@ -21,6 +22,8 @@ interface ChatMessage {
 
 export function WebsiteChatWidget() {
   const [open, setOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  React.useEffect(() => setMounted(true), []);
   const [authState, setAuthState] = useState<"loading" | "authed" | "unauthed">("loading");
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -137,8 +140,8 @@ export function WebsiteChatWidget() {
         <MessageSquare className="h-4 w-4" />
       </button>
 
-      {open && (
-        <div className="fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-neutral-200 bg-white text-neutral-900 shadow-2xl dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-100">
+      {open && mounted && createPortal(
+        <div className="fixed inset-y-0 right-0 z-[100] w-full max-w-md flex w-full max-w-md flex-col border-l border-neutral-200 bg-white text-neutral-900 shadow-2xl dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-100">
           <div className="flex items-center justify-between border-b border-neutral-200 px-4 py-3 dark:border-neutral-800">
             <div className="flex items-center gap-2">
               {(selectedId || creating) && (
@@ -308,7 +311,8 @@ export function WebsiteChatWidget() {
               </button>
             </form>
           )}
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );
