@@ -381,6 +381,36 @@ jobs:
             }
             console.log("PASS: contact and RFQ routes reject foreign Origin headers before processing");
 
+            // Verify the shared Postgres-backed limiter is atomic and shared across requests.
+            for (const route of ["/api/public/contact", "/api/public/rfq/enquire"]) {
+              const testIp = route.includes("contact") ? "198.51.100.41" : "198.51.100.42";
+              for (let attempt = 1; attempt <= 10; attempt++) {
+                const allowed = await fetch(base + route, {
+                  method: "POST",
+                  headers: {
+                    "Content-Type": "application/json",
+                    "X-Forwarded-For": testIp
+                  },
+                  body: JSON.stringify({})
+                });
+                if (allowed.status !== 422) {
+                  throw new Error(`Shared rate limiter rejected request ${attempt} for ${route} (HTTP ${allowed.status})`);
+                }
+              }
+              const limited = await fetch(base + route, {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  "X-Forwarded-For": testIp
+                },
+                body: JSON.stringify({})
+              });
+              if (limited.status !== 429 || limited.headers.get("retry-after") !== "60") {
+                throw new Error(`Shared rate limiter did not block request 11 for ${route} (HTTP ${limited.status})`);
+              }
+            }
+            console.log("PASS: shared Postgres rate limiter allows 10 requests and blocks request 11 on both public intake routes");
+
             // Exercise both public intake routes against the staging database.
             const rfqDivisionId = `ci-rfq-${suffix}`;
             const contactDivisionId = "general-contact";
