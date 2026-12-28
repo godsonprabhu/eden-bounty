@@ -142,3 +142,19 @@ ALTER POLICY orders_select ON public.orders
     ((customer_id = (SELECT auth.uid())) AND (SELECT public.is_active_portal_user('CUSTOMER'::text)))
     OR (SELECT public.is_admin())
   );
+
+ALTER POLICY portal_users_select ON public.portal_users
+  USING (
+    (((SELECT auth.uid()) = id) AND is_active = true AND archived_at IS NULL)
+    OR (SELECT public.is_admin())
+  );
+
+ALTER POLICY portal_users_update ON public.portal_users
+  USING (
+    (((SELECT auth.uid()) = id) AND is_active = true AND archived_at IS NULL)
+    OR (SELECT public.is_admin())
+  )
+  WITH CHECK (
+    (((SELECT auth.uid()) = id) AND is_active = true AND archived_at IS NULL)
+    OR (SELECT public.is_admin())
+  );
