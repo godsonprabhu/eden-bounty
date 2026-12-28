@@ -89,7 +89,7 @@ export function isAllowedPublicIntakeOrigin(headers: Headers): boolean {
  * A database failure fails closed in Supabase mode rather than silently
  * reverting to per-instance protection.
  */
-export async function checkPublicRateLimit(ip: string, scope: "contact" | "rfq"): Promise<boolean> {
+export async function checkPublicRateLimit(ip: string, scope: "contact" | "rfq" | "chat-message" | "chat-conversation"): Promise<boolean> {
   if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true") {
     const clientKey = crypto.createHash("sha256").update(ip.trim()).digest("hex");
     const admin = createSupabaseAdminClient();
