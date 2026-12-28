@@ -1,5 +1,7 @@
 // Investor-scoped Supabase queries. RLS remains the final authorization boundary.
-// Supabase's generated client type is intentionally kept behind this narrow route boundary.\n// eslint-disable-next-line @typescript-eslint/no-explicit-any\ntype SupabaseClientLike = any;
+// Supabase's generated client type is intentionally kept behind this narrow route boundary.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type SupabaseClientLike = any;
 
 export async function getInvestorOverview(supabase: SupabaseClientLike, profileId: string) {
   const [investments, dividends, documents, kitDocuments, updates, profile] = await Promise.all([
