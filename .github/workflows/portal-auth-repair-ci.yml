@@ -215,6 +215,13 @@ jobs:
             if (!r.ok) throw new Error(`Supabase ${method} ${path}: HTTP ${r.status}`);
             return data;
           }
+          async function supaDeleteIfPresent(path) {
+            try {
+              await supa(path, "DELETE");
+            } catch (error) {
+              if (!String(error).includes("HTTP 404")) throw error;
+            }
+          }
           async function app(path, method = "GET", body) {
             const r = await fetch(base + path, {
               method, headers: { ...(cookie ? { Cookie: cookie } : {}), "Content-Type": "application/json" },
@@ -233,7 +240,7 @@ jobs:
             for (const stale of staleAdmins) {
               await supa(`/rest/v1/audit_logs?actor_admin_id=eq.${stale.id}`, "DELETE");
               await supa(`/rest/v1/admin_users?id=eq.${stale.id}`, "DELETE");
-              await supa(`/auth/v1/admin/users/${stale.id}`, "DELETE");
+              await supaDeleteIfPresent(`/auth/v1/admin/users/${stale.id}`);
             }
             const admin = await supa("/auth/v1/admin/users", "POST", {
               email: adminEmail, password, email_confirm: true,
@@ -445,18 +452,18 @@ jobs:
           } finally {
             if (investorId) {
               await supa(`/rest/v1/portal_users?id=eq.${investorId}`, "DELETE");
-              await supa(`/auth/v1/admin/users/${investorId}`, "DELETE");
+              await supaDeleteIfPresent(`/auth/v1/admin/users/${investorId}`);
               console.log("PASS: temporary investor identity and profile cleaned up");
             }
             if (customerId) {
               await supa(`/rest/v1/portal_users?id=eq.${customerId}`, "DELETE");
-              await supa(`/auth/v1/admin/users/${customerId}`, "DELETE");
+              await supaDeleteIfPresent(`/auth/v1/admin/users/${customerId}`);
               console.log("PASS: temporary customer identity and profile cleaned up");
             }
             if (adminId) {
               await supa(`/rest/v1/audit_logs?actor_admin_id=eq.${adminId}`, "DELETE");
               await supa(`/rest/v1/admin_users?id=eq.${adminId}`, "DELETE");
-              await supa(`/auth/v1/admin/users/${adminId}`, "DELETE");
+              await supaDeleteIfPresent(`/auth/v1/admin/users/${adminId}`);
               console.log("PASS: temporary super-admin identity and profile cleaned up");
             }
           }
