@@ -98,7 +98,7 @@ try {
   await verifyDeferredUntilClick(
     "/reset-password?code=ci-dummy-pkce-code",
     "/auth/v1/token?grant_type=pkce",
-    "**/auth/v1/token?grant_type=pkce**"
+    /\\/auth\\/v1\\/token\\?grant_type=pkce/
   );
   console.log("PASS: PKCE authorization code is not exchanged by initial page load or refresh; explicit click triggers exchange.");
 } catch (error) {
