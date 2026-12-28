@@ -94,7 +94,7 @@ export default function ResetPasswordPage() {
           tokenHash,
           type,
         };
-        setState({ kind: "confirm" });
+        queueMicrotask(() => setState({ kind: "confirm" }));
         return;
       }
     }
