@@ -49,7 +49,13 @@ export async function sendAuthEmail(input: {
     });
     const result: unknown = await response.json().catch(() => null);
     if (!response.ok || !result || typeof result !== "object" || !("id" in result) || typeof result.id !== "string") {
-      console.error("Resend rejected an authentication email.", { status: response.status });
+      const providerError = result && typeof result === "object" && "name" in result
+        ? String(result.name).slice(0, 100)
+        : "unclassified_provider_error";
+      console.error("Resend rejected an authentication email.", {
+        status: response.status,
+        providerError,
+      });
       return false;
     }
     return true;

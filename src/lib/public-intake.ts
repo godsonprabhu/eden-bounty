@@ -141,24 +141,46 @@ export function generateReferenceNumber(prefix: "EB-RFQ" | "EB-CNT"): string {
 export async function sendResendNotification(to: string, subject: string, text: string): Promise<boolean> {
   const apiKey = (process.env.RESEND_API_KEY || "").trim();
   if (!apiKey || process.env.NODE_ENV !== "production") {
+    console.error("Public enquiry notification unavailable: Resend is not configured for this environment.");
     return false;
   }
+
+  const endpoint = process.env.RESEND_API_URL?.trim() || "https://api.resend.com/emails";
+  const fromAddress = (process.env.RESEND_FROM_EMAIL || process.env.EMAIL_FROM || "info@edenbounty.org").trim();
+  const from = fromAddress.includes("<") ? fromAddress : `EDEN BOUNTY <${fromAddress}>`;
+
   try {
-    const res = await fetch("https://api.resend.com/emails", {
+    const res = await fetch(endpoint, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        from: "EDEN BOUNTY <info@edenbounty.org>",
+        from,
         to: [stripHeaderInjection(to)],
         subject: stripHeaderInjection(subject),
         text,
       }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(15000),
     });
-    return res.ok;
-  } catch {
+    const payload: unknown = await res.json().catch(() => null);
+    if (!res.ok || !payload || typeof payload !== "object" || !("id" in payload) || typeof payload.id !== "string") {
+      const providerError = payload && typeof payload === "object" && "name" in payload
+        ? String(payload.name).slice(0, 100)
+        : "unclassified_provider_error";
+      console.error("Resend rejected a public enquiry notification.", {
+        status: res.status,
+        providerError,
+      });
+      return false;
+    }
+    return true;
+  } catch (error) {
+    console.error("Public enquiry notification request failed.", {
+      error: error instanceof Error ? error.name : "unknown",
+    });
     return false;
   }
 }

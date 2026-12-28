@@ -73,6 +73,15 @@ export function apiUrl(path: string): string {
     const cleanPath = path.split("?")[0];
     const dynamicInvestorUpdate = cleanPath.match(/^\/admin\/investor-updates\/([0-9a-f-]+)$/i);
     if (dynamicInvestorUpdate) return `${API_BASE_URL}/api/admin/investor-updates/${dynamicInvestorUpdate[1]}`;
+    // Keep portal-user detail and action requests on the same-origin Supabase API.
+    // The legacy /api/v1 fallback expects a different session cookie and causes
+    // false SESSION EXPIRED errors when an admin opens an investor record.
+    const dynamicPortalUser = cleanPath.match(
+      /^\/admin\/portal-users\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(\/(?:password-link|restore))?$/i
+    );
+    if (dynamicPortalUser) {
+      return `${API_BASE_URL}/api/admin/portal-users/${dynamicPortalUser[1]}${dynamicPortalUser[2] ?? ""}`;
+    }
     const mapped = NEXT_API_ROUTES[cleanPath];
     if (mapped) {
       const qs = path.includes("?") ? path.slice(path.indexOf("?")) : "";
