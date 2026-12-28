@@ -17,20 +17,29 @@ export async function GET(request: Request) {
   const status = searchParams.get("status")?.trim() ?? "";
   const division = searchParams.get("division")?.trim() ?? "";
   const assignedAdminId = searchParams.get("assigned_admin_id")?.trim() ?? "";
+  const createdFrom = searchParams.get("created_from")?.trim() ?? "";
+  const createdTo = searchParams.get("created_to")?.trim() ?? "";
   const page = Math.max(1, Number(searchParams.get("page") || "1") || 1);
-  const limit = Math.min(100, Math.max(1, Number(searchParams.get("limit") || "100") || 100));
+  const limit = Math.min(100, Math.max(1, Number(searchParams.get("limit") || "25") || 25));
   const sortOrder = searchParams.get("sort_order") === "asc";
+  const requestedSort = searchParams.get("sort_by") || "created_at";
+  const sortColumn = (["created_at", "reference_number", "company_name", "status"] as const)
+    .includes(requestedSort as "created_at" | "reference_number" | "company_name" | "status")
+    ? requestedSort as "created_at" | "reference_number" | "company_name" | "status"
+    : "created_at";
 
   let query = auth.supabase
     .from("enquiries")
     .select(
       "id, reference_number, full_name, company_name, business_email, country, current_division_id, product_focus, status, assigned_admin_id, created_at"
     )
-    .order("created_at", { ascending: sortOrder });
+    .order(sortColumn, { ascending: sortOrder });
 
   if (status) query = query.eq("status", status);
   if (division) query = query.eq("current_division_id", division);
   if (assignedAdminId) query = query.eq("assigned_admin_id", assignedAdminId);
+  if (createdFrom) query = query.gte("created_at", createdFrom);
+  if (createdTo) query = query.lte("created_at", createdTo);
 
   const { data, error } = await query.limit(500);
 
