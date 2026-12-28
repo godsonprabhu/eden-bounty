@@ -10,6 +10,9 @@ CREATE TABLE IF NOT EXISTS public.public_intake_rate_limits (
   CONSTRAINT public_intake_rate_limits_pkey PRIMARY KEY (scope, client_key, window_start)
 );
 
+CREATE INDEX IF NOT EXISTS ix_public_intake_rate_limits_window_start
+  ON public.public_intake_rate_limits (window_start);
+
 ALTER TABLE public.public_intake_rate_limits ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.public_intake_rate_limits FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.public_intake_rate_limits TO service_role;
