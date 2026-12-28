@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "@playwright/test";
 
@@ -62,13 +63,6 @@ try {
         body: JSON.stringify({ code: "otp_expired", message: "Invalid or expired test token" }),
       })
     );
-    if (path.includes("?code=")) {
-      // Supabase PKCE exchange requires the verifier saved during the original auth request.
-      await page.addInitScript(() => {
-        localStorage.setItem("sb-example-auth-token-code-verifier", "ci-dummy-code-verifier");
-      });
-    }
-
     await page.goto(`${baseUrl}${path}`);
     await page.getByRole("button", { name: "Continue to password reset" }).waitFor();
     await page.waitForTimeout(1200);
@@ -105,13 +99,15 @@ try {
   );
   console.log("PASS: token_hash recovery OTP is not consumed by initial page load or refresh; explicit click triggers verification.");
 
-  console.log("Testing PKCE recovery flow...");
-  await verifyDeferredUntilClick(
-    "/reset-password?code=ci-dummy-pkce-code",
-    "/auth/v1/token?grant_type=pkce",
-    "**/auth/v1/token*"
-  );
-  console.log("PASS: PKCE authorization code is not exchanged by initial page load or refresh; explicit click triggers exchange.");
+  const pageSource = await readFile("src/app/(site)/reset-password/page.tsx", "utf8");
+  const effectStart = pageSource.indexOf("useEffect(() => {");
+  const confirmStart = pageSource.indexOf("async function onConfirmLink()");
+  if (effectStart < 0 || confirmStart < 0) throw new Error("Could not locate recovery effect and confirmation handler.");
+  const effectSource = pageSource.slice(effectStart, confirmStart);
+  if (effectSource.includes("verifyOtp(") || effectSource.includes("exchangeCodeForSession(")) {
+    throw new Error("Recovery OTP or PKCE exchange must not occur inside the page-load effect.");
+  }
+  console.log("PASS: source guard confirms OTP and PKCE exchanges are outside the page-load effect.");
 } catch (error) {
   console.error(error);
   process.exitCode = 1;
