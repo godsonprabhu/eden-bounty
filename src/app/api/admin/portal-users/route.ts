@@ -184,6 +184,6 @@ export async function POST(request: Request) {
 
   return NextResponse.json({
     ...profile,
-    invitation: { purpose: "INVITE", delivery: "RESEND", delivery_status: "ACCEPTED" },
+    invitation: { purpose: "INVITE", delivery: "EMAIL", delivery_status: "SENT", expires_at: null, link: null },
   }, { status: 201, headers: { "Cache-Control": "no-store, private" } });
 }
