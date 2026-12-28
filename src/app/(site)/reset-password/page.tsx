@@ -70,10 +70,12 @@ export default function ResetPasswordPage() {
 
     if (errCode || errDesc) {
       clearLinkFromAddressBar();
-      setState({
-        kind: "invalid",
-        message: errCode === "otp_expired" ? "This reset link has expired. Please request a new one." : INVALID,
-      });
+      queueMicrotask(() =>
+        setState({
+          kind: "invalid",
+          message: errCode === "otp_expired" ? "This reset link has expired. Please request a new one." : INVALID,
+        })
+      );
       return;
     }
 
@@ -83,7 +85,7 @@ export default function ResetPasswordPage() {
     if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true") {
       if (code) {
         pendingVerificationRef.current = { kind: "pkce", code };
-        setState({ kind: "confirm" });
+        queueMicrotask(() => setState({ kind: "confirm" }));
         return;
       }
       if (tokenHash && (type === "recovery" || type === "invite")) {
