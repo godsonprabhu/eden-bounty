@@ -126,7 +126,7 @@ export function AccountsList({ role }: { role: PortalRole }) {
           </div>
           <Field label="Contact number" maxLength={50} value={form.contact_number} onChange={set("contact_number")} />
           <p className="text-xs leading-relaxed text-ink-muted">
-            No password is set here. Creating the account issues a single-use invitation link (valid for 72 hours) with which the {copy.singular} chooses their own password.
+            No password is set here. Creating the account sends a single-use invitation email. The {copy.singular} uses it to activate the account and choose a password; link expiry is controlled by Supabase Auth settings.
           </p>
           <FormError message={error} />
           <div className="flex justify-end gap-2">
