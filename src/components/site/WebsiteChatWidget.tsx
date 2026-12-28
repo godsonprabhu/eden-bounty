@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { MessageSquare, X, Send, Plus, ArrowLeft, Loader2 } from "lucide-react";
@@ -22,8 +22,7 @@ interface ChatMessage {
 
 export function WebsiteChatWidget() {
   const [open, setOpen] = useState(false);
-  const [mounted, setMounted] = useState(false);
-  React.useEffect(() => setMounted(true), []);
+  const mounted = useSyncExternalStore(() => () => undefined, () => true, () => false);
   const [authState, setAuthState] = useState<"loading" | "authed" | "unauthed">("loading");
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
