@@ -454,7 +454,7 @@ export function InvestorOverviewView({
     // The overview and expectations endpoints are independent resources.
     // Do not let an expectations failure prevent the financial dashboard from
     // rendering after its own request has succeeded.
-    api<InvestorOverview>(`/investor/overview?currency=${currency}&range=${rangeKey}`)
+    api<InvestorOverview>(`/investor/dashboard?currency=${currency}&range=${rangeKey}`)
       .then((ov) => {
         if (!active) return;
         setOverview(ov);
