@@ -72,6 +72,11 @@ const NEXT_API_ROUTES: Record<string, string> = {
 export function apiUrl(path: string): string {
   if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true") {
     const cleanPath = path.split("?")[0];
+    const uuidPattern = "([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})";
+    const dynamicEnquiry = cleanPath.match(new RegExp("^/admin/enquiries/" + uuidPattern + "$", "i"));
+    if (dynamicEnquiry) return `${API_BASE_URL}/api/admin/enquiries/${dynamicEnquiry[1]}`;
+    const dynamicExpectation = cleanPath.match(new RegExp("^/admin/investor-expectations/" + uuidPattern + "$", "i"));
+    if (dynamicExpectation) return `${API_BASE_URL}/api/admin/investor-expectations/${dynamicExpectation[1]}`;
     const dynamicInvestorUpdate = cleanPath.match(/^\/admin\/investor-updates\/([0-9a-f-]+)$/i);
     if (dynamicInvestorUpdate) return `${API_BASE_URL}/api/admin/investor-updates/${dynamicInvestorUpdate[1]}`;
     // Keep portal-user detail and action requests on the same-origin Supabase API.
