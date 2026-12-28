@@ -26,6 +26,7 @@ import { usePortalAuth } from "@/context/PortalAuthContext";
 import { ThemeToggle } from "@/components/site/SiteHeader";
 import { BrandMark } from "@/components/site/primitives";
 import { siteConfig } from "@/config/site";
+import { WebsiteChatWidget } from "@/components/site/WebsiteChatWidget";
 import { INVESTOR_SECTIONS, type InvestorSectionId } from "@/data/investorData";
 
 // Views
@@ -307,6 +308,7 @@ export function InvestorDashboardShell({ children }: InvestorDashboardShellProps
           </div>
 
           <div className="flex items-center gap-3">
+            <WebsiteChatWidget />
             <Link
               href="/"
               className="hidden sm:inline-flex items-center gap-1.5 font-mono text-[0.68rem] uppercase tracking-wider text-ink-muted hover:text-brand transition"

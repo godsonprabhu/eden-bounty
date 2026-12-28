@@ -56,7 +56,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     id: msgId,
     conversation_id: id,
     sender_id: user.id,
-    sender_type: "CUSTOMER",
+    sender_type: user.app_metadata?.role === "INVESTOR" ? "INVESTOR" : "CUSTOMER",
     message_body: parsed.data.message,
     message_type: "TEXT",
     is_internal_only: false,

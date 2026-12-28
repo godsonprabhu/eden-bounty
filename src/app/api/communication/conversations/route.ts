@@ -75,7 +75,7 @@ export async function POST(request: Request) {
     id: msgId,
     conversation_id: convId,
     sender_id: auth.user.id,
-    sender_type: "CUSTOMER",
+    sender_type: auth.user.app_metadata?.role === "INVESTOR" ? "INVESTOR" : "CUSTOMER",
     message_body: parsed.data.message,
     message_type: "TEXT",
     is_internal_only: false,

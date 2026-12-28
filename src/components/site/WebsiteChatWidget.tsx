@@ -238,7 +238,7 @@ export function WebsiteChatWidget() {
                   <div
                     key={m.id}
                     className={`rounded-lg p-3 text-sm ${
-                      m.sender_type === "CUSTOMER"
+                      (m.sender_type === "CUSTOMER" || m.sender_type === "INVESTOR")
                         ? "ml-6 bg-neutral-900 text-white dark:bg-neutral-800"
                         : "mr-6 bg-neutral-100 text-neutral-900 dark:bg-neutral-900 dark:text-neutral-100"
                     }`}
