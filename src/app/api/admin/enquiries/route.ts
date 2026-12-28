@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAdminUser } from "@/lib/admin-auth";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 const UpdateEnquirySchema = z.object({
   id: z.string().uuid(),
@@ -21,7 +22,11 @@ export async function GET(request: Request) {
   const limit = Math.min(100, Math.max(1, Number(searchParams.get("limit") || "100") || 100));
   const sortOrder = searchParams.get("sort_order") === "asc";
 
-  let query = auth.supabase
+  // Authentication and live admin status are verified above. Use the server-only
+  // service client for the repository query so admin visibility does not depend on
+  // a second, potentially stale/inconsistent RLS evaluation in the request client.
+  const admin = createSupabaseAdminClient();
+  let query = admin
     .from("enquiries")
     .select(
       "id, reference_number, full_name, company_name, business_email, country, current_division_id, product_focus, status, assigned_admin_id, created_at"
@@ -71,7 +76,10 @@ export async function PATCH(request: Request) {
     }
 
     const { id, ...updates } = parsed.data;
-    const { data, error } = await auth.supabase
+    // requireAdminUser() has already validated the Supabase identity, JWT role,
+    // and active admin_users record. Perform the scoped update server-side.
+    const admin = createSupabaseAdminClient();
+    const { data, error } = await admin
       .from("enquiries")
       .update({ ...updates, updated_at: new Date().toISOString() })
       .eq("id", id)
