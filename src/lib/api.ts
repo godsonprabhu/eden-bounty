@@ -64,12 +64,15 @@ const NEXT_API_ROUTES: Record<string, string> = {
   "/admin/enquiries": "/api/admin/enquiries",
   "/admin/orders": "/api/admin/orders",
   "/admin/portal-users": "/api/admin/portal-users",
+  "/admin/investor-updates": "/api/admin/investor-updates",
   "/admin/audit": "/api/admin/audit",
 };
 
 export function apiUrl(path: string): string {
   if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true") {
     const cleanPath = path.split("?")[0];
+    const dynamicInvestorUpdate = cleanPath.match(/^\/admin\/investor-updates\/([0-9a-f-]+)$/i);
+    if (dynamicInvestorUpdate) return `${API_BASE_URL}/api/admin/investor-updates/${dynamicInvestorUpdate[1]}`;
     const mapped = NEXT_API_ROUTES[cleanPath];
     if (mapped) {
       const qs = path.includes("?") ? path.slice(path.indexOf("?")) : "";
