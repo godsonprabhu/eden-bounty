@@ -477,13 +477,17 @@ export async function apiSearchEnquiries(
       total_pages?: number;
     }>(res);
     const items = Array.isArray(raw.data) ? raw.data : [];
+    const page = raw.page ?? body.page ?? 1;
+    const limit = raw.limit ?? body.limit ?? 20;
     return {
       items,
-      total: raw.total ?? items.length,
-      page: raw.page ?? body.page ?? 1,
-      limit: raw.limit ?? body.limit ?? 20,
-      total_pages: raw.total_pages ?? 1,
-    } as unknown as EnquiryListResponseData;
+      pagination: {
+        page,
+        limit,
+        total_items: raw.total ?? items.length,
+        total_pages: raw.total_pages ?? 1,
+      },
+    };
   }
 
   const url = `${API_BASE_URL}/api/v1/admin/rfqs/search`;
