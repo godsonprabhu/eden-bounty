@@ -23,7 +23,7 @@ test("investor login lands on Overview as first sidebar item, switches MYR/INR, 
   await expect(page.getByText("Where Your Investment Goes")).toBeVisible();
   await expect(page.getByText("Investment Performance")).toBeVisible();
   await expect(page.getByText("My Expectations")).toBeVisible();
-  await expect(page.getByText("Recent Activity")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Recent Activity", exact: true })).toBeVisible();
   await expect(page.getByText("Documents & Announcements")).toBeVisible();
 
   // 3. Reporting currency toggle MYR -> INR updates summary cards and rate banner
