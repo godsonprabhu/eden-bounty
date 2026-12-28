@@ -52,8 +52,6 @@ const NEXT_API_ROUTES: Record<string, string> = {
   "/public/rfq/enquire": "/api/public/rfq/enquire",
   "/public/contact": "/api/public/contact",
   "/customer/me": "/api/auth/supabase/me",
-  "/customer/profile": "/api/portal/customer/profile",
-  "/customer/password": "/api/portal/customer/password",
   "/investor/me": "/api/auth/supabase/me",
   "/investor/profile": "/api/portal/investor/profile",
   "/investor/password": "/api/portal/investor/password",
