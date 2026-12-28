@@ -62,6 +62,12 @@ try {
         body: JSON.stringify({ code: "otp_expired", message: "Invalid or expired test token" }),
       })
     );
+    if (path.includes("?code=")) {
+      // Supabase PKCE exchange requires the verifier saved during the original auth request.
+      await page.addInitScript(() => {
+        localStorage.setItem("sb-example-auth-token-code-verifier", "ci-dummy-code-verifier");
+      });
+    }
 
     await page.goto(`${baseUrl}${path}`);
     await page.getByRole("button", { name: "Continue to password reset" }).waitFor();
