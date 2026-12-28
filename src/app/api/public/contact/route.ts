@@ -54,7 +54,7 @@ export async function POST(request: Request) {
       if (!backendUrl) {
         return NextResponse.json({ detail: "Contact service is not configured." }, { status: 503 });
       }
-      const nameParts = d.full_name.trim().split(/\\s+/);
+      const nameParts = d.full_name.trim().split(/\s+/);
       const firstName = nameParts.shift() || "";
       const lastName = nameParts.join(" ") || firstName;
       const upstream = await fetch(new URL("/api/v1/public/contact", backendUrl), {
@@ -106,7 +106,7 @@ export async function POST(request: Request) {
     await sendResendNotification(
       "info@edenbounty.org",
       `New Contact Enquiry: ${refNum}`,
-      `Reference: ${refNum}\\nFrom: ${d.full_name} <${d.business_email}>\\nSubject: ${d.subject}`
+      `Reference: ${refNum}\nFrom: ${d.full_name} <${d.business_email}>\nSubject: ${d.subject}`
     );
 
     return NextResponse.json({
