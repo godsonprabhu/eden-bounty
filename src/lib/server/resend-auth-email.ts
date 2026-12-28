@@ -1,7 +1,5 @@
 import "server-only";
 
-const RESEND_ENDPOINT = process.env.RESEND_API_URL?.trim() || "https://api.resend.com/emails";
-
 type AuthEmailKind = "invite" | "recovery" | "admin-created";
 
 function escapeHtml(value: string): string {
@@ -22,6 +20,9 @@ export async function sendAuthEmail(input: {
   link: string;
   kind: AuthEmailKind;
 }): Promise<boolean> {
+  // Read runtime configuration at request time. A module-level constant can be
+  // substituted during next build and silently ignore the deployment/runtime URL.
+  const endpoint = process.env.RESEND_API_URL?.trim() || "https://api.resend.com/emails";
   const apiKey = process.env.RESEND_API_KEY?.trim();
   if (!apiKey || !input.to || !/^https:\/\//i.test(input.link)) {
     console.error("Auth email unavailable: missing Resend configuration or invalid action-link origin.");
@@ -40,7 +41,7 @@ export async function sendAuthEmail(input: {
   const html = `<!doctype html><html><body style="margin:0;background:#f4f5f7;padding:32px;font-family:Arial,sans-serif;color:#17202a"><main style="max-width:560px;margin:auto;background:#fff;padding:32px;border:1px solid #e5e7eb"><p style="letter-spacing:3px;color:#9a6b22;font-size:12px">EDEN BOUNTY</p><h1 style="font-size:22px">${config.heading}</h1><p>Hello ${name},</p><p>${config.intro}</p><p style="margin:28px 0"><a href="${link}" style="background:#c9943d;color:#111;text-decoration:none;padding:13px 22px;display:inline-block;font-weight:bold">${config.action}</a></p><p style="font-size:13px;color:#667085">This is a single-use secure link. If you did not expect this email, ignore it. Do not forward or share the link.</p><p style="font-size:13px;color:#667085">EDEN BOUNTY</p></main></body></html>`;
 
   try {
-    const response = await fetch(RESEND_ENDPOINT, {
+    const response = await fetch(endpoint, {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({ from: sender(), to: [input.to], subject: config.subject, text, html }),
