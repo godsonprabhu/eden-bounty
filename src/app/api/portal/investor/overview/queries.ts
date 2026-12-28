@@ -12,9 +12,10 @@ export async function getInvestorOverview(supabase: SupabaseClientLike, profileI
       .select("id, financial_year, period, dividend_rate, gross_amount, net_amount, currency, status, payment_date, declaration_date, created_at, description, payout_policy, is_published")
       .eq("investor_id", profileId).eq("is_published", true)
       .order("financial_year", { ascending: false }).order("payment_date", { ascending: false }),
-    supabase.from("investor_documents")
+    // This view exposes only approved metadata and enforces ownership using auth.uid().
+    // Its security_invoker option preserves the underlying table's RLS and column grants.
+    supabase.from("investor_portal_documents")
       .select("id,title,category,published_at,created_at,is_published")
-      .eq("investor_id", profileId).eq("is_published", true)
       .order("published_at", { ascending: false }).limit(10),
     supabase.from("investor_kit_documents")
       .select("id,title,category,published_at,created_at,is_published")
