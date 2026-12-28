@@ -16,7 +16,7 @@ test("public navigation and active divisions render", async ({ page }) => {
 
 test("public SEO metadata, sitemap, robots rules, and private noindex are correct", async ({ page }) => {
   test.setTimeout(90_000);
-  const canonicalBase = "https://eden-bounty.vercel.app";
+  const canonicalBase = "https://www.edenbounty.org";
   await page.goto("/");
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", canonicalBase);
   await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /Malaysia-based wholesale trading company/);
