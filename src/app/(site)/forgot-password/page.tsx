@@ -18,7 +18,6 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
-import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { AuthAlert, AuthCard, authButtonCls, authInputCls, authLabelCls } from "@/components/site/AuthCard";
 import { cn } from "@/lib/utils";
 
@@ -104,15 +103,11 @@ function ForgotPasswordForm() {
     setBusy(true);
     try {
       if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true") {
-        const supabase = createSupabaseBrowserClient();
-        const { error: recErr } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
-          redirectTo: `${window.location.origin}/reset-password`,
+        const res = await api<{ success: boolean; message: string }>("/auth/supabase/recover", {
+          method: "POST",
+          body: { email: cleanEmail },
         });
-        if (recErr) {
-          setError(recErr.message || "Unable to process password recovery request.");
-          return;
-        }
-        setInfoMessage("If an account exists for this email, a password reset link has been sent.");
+        setInfoMessage(res.message);
         return;
       }
 
@@ -143,15 +138,11 @@ function ForgotPasswordForm() {
     setBusy(true);
     try {
       if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true") {
-        const supabase = createSupabaseBrowserClient();
-        const { error: recErr } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
-          redirectTo: `${window.location.origin}/reset-password`,
+        const res = await api<{ success: boolean; message: string }>("/auth/supabase/recover", {
+          method: "POST",
+          body: { email: email.trim().toLowerCase() },
         });
-        if (recErr) {
-          setError(recErr.message || "Unable to process password recovery request.");
-          return;
-        }
-        setInfoMessage("If an account exists for this email, a password reset link has been sent.");
+        setInfoMessage(res.message);
         return;
       }
 
