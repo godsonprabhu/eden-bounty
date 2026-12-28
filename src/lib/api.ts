@@ -65,6 +65,7 @@ const NEXT_API_ROUTES: Record<string, string> = {
   "/admin/orders": "/api/admin/orders",
   "/admin/portal-users": "/api/admin/portal-users",
   "/admin/investor-updates": "/api/admin/investor-updates",
+  "/admin/investor-expectations": "/api/admin/investor-expectations",
   "/admin/audit": "/api/admin/audit",
 };
 
@@ -77,7 +78,7 @@ export function apiUrl(path: string): string {
     // The legacy /api/v1 fallback expects a different session cookie and causes
     // false SESSION EXPIRED errors when an admin opens an investor record.
     const dynamicPortalUser = cleanPath.match(
-      /^\/admin\/portal-users\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(\/(?:password-link|restore))?$/i
+      /^\/admin\/portal-users\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(\/(?:password-link|restore|archive))?$/i
     );
     if (dynamicPortalUser) {
       return `${API_BASE_URL}/api/admin/portal-users/${dynamicPortalUser[1]}${dynamicPortalUser[2] ?? ""}`;
