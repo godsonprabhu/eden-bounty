@@ -1,7 +1,5 @@
 import "server-only";
 
-import { SITE_URL } from "@/config/site-url";
-
 const RESEND_ENDPOINT = "https://api.resend.com/emails";
 
 type AuthEmailKind = "invite" | "recovery" | "admin-created";
@@ -25,7 +23,7 @@ export async function sendAuthEmail(input: {
   kind: AuthEmailKind;
 }): Promise<boolean> {
   const apiKey = process.env.RESEND_API_KEY?.trim();
-  if (!apiKey || !input.to || !input.link.startsWith(SITE_URL + "/") && !input.link.startsWith(SITE_URL + "?")) {
+  if (!apiKey || !input.to || !/^https:\/\//i.test(input.link)) {
     console.error("Auth email unavailable: missing Resend configuration or invalid action-link origin.");
     return false;
   }
