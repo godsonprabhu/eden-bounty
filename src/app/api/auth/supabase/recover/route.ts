@@ -25,7 +25,8 @@ export async function POST(request: Request) {
       options: { redirectTo: `${SITE_URL}/reset-password` },
     });
     if (!error && data?.properties?.action_link) {
-      await sendAuthEmail({ to: email, link: data.properties.action_link, kind: "recovery" });
+      const delivered = await sendAuthEmail({ to: email, link: data.properties.action_link, kind: "recovery" });
+      if (!delivered) console.error("Password recovery email was not accepted by the configured provider.");
     }
 
     // Generic response to prevent account enumeration
