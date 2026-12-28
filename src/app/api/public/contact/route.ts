@@ -27,8 +27,11 @@ export async function POST(request: Request) {
   }
 
   const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "127.0.0.1";
-  if (!checkPublicRateLimit(ip)) {
-    return NextResponse.json({ detail: "Too many requests. Please try again later." }, { status: 429 });
+  if (!await checkPublicRateLimit(ip, "contact")) {
+    return NextResponse.json({ detail: "Too many requests. Please try again later." }, {
+      status: 429,
+      headers: { "Retry-After": "60", "Cache-Control": "no-store" },
+    });
   }
 
   try {
@@ -46,14 +49,12 @@ export async function POST(request: Request) {
       }, { status: 201 });
     }
 
-    // Legacy deployments persist contact enquiries through FastAPI/PostgreSQL.
-    // Supabase deployments use the service-role path below.
     if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH !== "true") {
       const backendUrl = process.env.INTERNAL_BACKEND_URL;
       if (!backendUrl) {
         return NextResponse.json({ detail: "Contact service is not configured." }, { status: 503 });
       }
-      const nameParts = d.full_name.trim().split(/\s+/);
+      const nameParts = d.full_name.trim().split(/\\s+/);
       const firstName = nameParts.shift() || "";
       const lastName = nameParts.join(" ") || firstName;
       const upstream = await fetch(new URL("/api/v1/public/contact", backendUrl), {
@@ -105,7 +106,7 @@ export async function POST(request: Request) {
     await sendResendNotification(
       "info@edenbounty.org",
       `New Contact Enquiry: ${refNum}`,
-      `Reference: ${refNum}\nFrom: ${d.full_name} <${d.business_email}>\nSubject: ${d.subject}`
+      `Reference: ${refNum}\\nFrom: ${d.full_name} <${d.business_email}>\\nSubject: ${d.subject}`
     );
 
     return NextResponse.json({
