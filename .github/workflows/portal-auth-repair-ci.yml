@@ -625,3 +625,26 @@ jobs:
             }
           }
           NODE
+
+  recovery-link-browser:
+    name: Recovery link scanner-resistance browser test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Install Playwright Chrome and OS dependencies
+        run: npx playwright install --with-deps chrome
+
+      - name: Verify recovery tokens are only exchanged after explicit user action
+        run: node scripts/test-recovery-link-browser.mjs
