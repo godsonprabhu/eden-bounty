@@ -34,8 +34,8 @@ export async function POST(request: Request) {
   }
 
   const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "127.0.0.1";
-  if (!checkPublicRateLimit(ip)) {
-    return NextResponse.json({ detail: "Too many requests. Please try again later." }, { status: 429 });
+  if (!await checkPublicRateLimit(ip, "rfq")) {
+    return NextResponse.json({ detail: "Too many requests. Please try again later." }, { status: 429, headers: { "Retry-After": "60", "Cache-Control": "no-store" } });
   }
 
   try {
