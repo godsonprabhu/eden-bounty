@@ -228,6 +228,13 @@ jobs:
             return { status: r.status, data };
           }
           try {
+            // Clean up orphaned synthetic CI administrators from an interrupted prior run.
+            const staleAdmins = await supa("/rest/v1/admin_users?email=like.ci-superadmin-*@example.invalid&select=id,email");
+            for (const stale of staleAdmins) {
+              await supa(`/rest/v1/audit_logs?actor_admin_id=eq.${stale.id}`, "DELETE");
+              await supa(`/rest/v1/admin_users?id=eq.${stale.id}`, "DELETE");
+              await supa(`/auth/v1/admin/users/${stale.id}`, "DELETE");
+            }
             const admin = await supa("/auth/v1/admin/users", "POST", {
               email: adminEmail, password, email_confirm: true,
               app_metadata: { role: "SUPER_ADMIN" },
@@ -447,6 +454,7 @@ jobs:
               console.log("PASS: temporary customer identity and profile cleaned up");
             }
             if (adminId) {
+              await supa(`/rest/v1/audit_logs?actor_admin_id=eq.${adminId}`, "DELETE");
               await supa(`/rest/v1/admin_users?id=eq.${adminId}`, "DELETE");
               await supa(`/auth/v1/admin/users/${adminId}`, "DELETE");
               console.log("PASS: temporary super-admin identity and profile cleaned up");
