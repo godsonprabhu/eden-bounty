@@ -65,6 +65,7 @@ const NEXT_API_ROUTES: Record<string, string> = {
   "/admin/orders": "/api/admin/orders",
   "/admin/portal-users": "/api/admin/portal-users",
   "/admin/investor-updates": "/api/admin/investor-updates",
+  "/admin/investor-expectations": "/api/admin/investor-expectations",
   "/admin/audit": "/api/admin/audit",
 };
 
