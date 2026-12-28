@@ -1,4 +1,4 @@
--- Shared, atomic rate limiting for public contact and RFQ intake.
+-- Shared, atomic rolling-window rate limiting for public contact and RFQ intake.
 -- This table is intentionally service-role-only; no browser role can inspect or mutate it.
 
 CREATE TABLE IF NOT EXISTS public.public_intake_rate_limits (
@@ -7,8 +7,22 @@ CREATE TABLE IF NOT EXISTS public.public_intake_rate_limits (
   window_start timestamptz NOT NULL,
   request_count integer NOT NULL CHECK (request_count > 0),
   updated_at timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT public_intake_rate_limits_pkey PRIMARY KEY (scope, client_key, window_start)
+  CONSTRAINT public_intake_rate_limits_pkey PRIMARY KEY (scope, client_key)
 );
+
+-- Upgrade an earlier staging version that used minute-aligned bucket keys.
+ALTER TABLE public.public_intake_rate_limits
+  DROP CONSTRAINT IF EXISTS public_intake_rate_limits_pkey;
+
+DELETE FROM public.public_intake_rate_limits older
+USING public.public_intake_rate_limits newer
+WHERE older.scope = newer.scope
+  AND older.client_key = newer.client_key
+  AND (older.window_start < newer.window_start
+       OR (older.window_start = newer.window_start AND older.updated_at < newer.updated_at));
+
+ALTER TABLE public.public_intake_rate_limits
+  ADD CONSTRAINT public_intake_rate_limits_pkey PRIMARY KEY (scope, client_key);
 
 CREATE INDEX IF NOT EXISTS ix_public_intake_rate_limits_window_start
   ON public.public_intake_rate_limits (window_start);
@@ -29,33 +43,37 @@ SECURITY DEFINER
 SET search_path = pg_catalog
 AS $$
 DECLARE
-  v_window_start timestamptz;
+  v_now timestamptz := clock_timestamp();
   v_count integer;
 BEGIN
   IF auth.role() <> 'service_role'
      OR p_scope IS NULL OR length(p_scope) < 1 OR length(p_scope) > 40
      OR p_client_key IS NULL OR length(p_client_key) <> 64
-     OR p_limit < 1 OR p_limit > 100
-     OR p_window_seconds < 1 OR p_window_seconds > 3600 THEN
+     OR p_limit IS NULL OR p_limit < 1 OR p_limit > 100
+     OR p_window_seconds IS NULL OR p_window_seconds < 1 OR p_window_seconds > 3600 THEN
     RAISE EXCEPTION 'Invalid public intake rate-limit request';
   END IF;
 
-  v_window_start := to_timestamp(
-    floor(extract(epoch FROM clock_timestamp()) / p_window_seconds) * p_window_seconds
-  );
-
   INSERT INTO public.public_intake_rate_limits (scope, client_key, window_start, request_count, updated_at)
-  VALUES (p_scope, p_client_key, v_window_start, 1, clock_timestamp())
-  ON CONFLICT (scope, client_key, window_start)
+  VALUES (p_scope, p_client_key, v_now, 1, v_now)
+  ON CONFLICT (scope, client_key)
   DO UPDATE SET
-    request_count = public.public_intake_rate_limits.request_count + 1,
-    updated_at = clock_timestamp()
+    request_count = CASE
+      WHEN public.public_intake_rate_limits.window_start <= v_now - make_interval(secs => p_window_seconds)
+        THEN 1
+      ELSE public.public_intake_rate_limits.request_count + 1
+    END,
+    window_start = CASE
+      WHEN public.public_intake_rate_limits.window_start <= v_now - make_interval(secs => p_window_seconds)
+        THEN v_now
+      ELSE public.public_intake_rate_limits.window_start
+    END,
+    updated_at = v_now
   RETURNING request_count INTO v_count;
 
-  -- Bound storage without introducing a scheduled job. Old windows are not needed
-  -- after one day; this cleanup is deliberately scoped to the rate-limit table.
+  -- Bound storage without introducing a scheduled job.
   DELETE FROM public.public_intake_rate_limits
-  WHERE window_start < clock_timestamp() - interval '1 day';
+  WHERE window_start < v_now - interval '1 day';
 
   RETURN v_count <= p_limit;
 END;
