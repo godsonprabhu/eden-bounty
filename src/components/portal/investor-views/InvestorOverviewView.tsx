@@ -452,7 +452,7 @@ export function InvestorOverviewView({
   useEffect(() => {
     let active = true;
     Promise.all([
-      api<InvestorOverview>(`/investor/dashboard?currency=${currency}&range=${rangeKey}`),
+      api<InvestorOverview>(`/investor/overview?currency=${currency}&range=${rangeKey}`),
       api<InvestorExpectation[]>("/investor/expectations"),
     ])
       .then(([ov, exps]) => {
