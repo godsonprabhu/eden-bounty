@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { sendAuthEmail } from "@/lib/server/resend-auth-email";
 import { SITE_URL } from "@/config/site-url";
 
 export async function POST(request: Request) {
@@ -17,15 +18,21 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Valid email is required." }, { status: 400 });
     }
 
-    const supabase = await createSupabaseServerClient();
-    await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${SITE_URL}/reset-password`,
+    const admin = createSupabaseAdminClient();
+    const { data, error } = await admin.auth.admin.generateLink({
+      type: "recovery",
+      email,
+      options: { redirectTo: `${SITE_URL}/reset-password` },
     });
+    if (!error && data?.properties?.action_link) {
+      const delivered = await sendAuthEmail({ to: email, link: data.properties.action_link, kind: "recovery" });
+      if (!delivered) console.error("Password recovery email was not accepted by the configured provider.");
+    }
 
     // Generic response to prevent account enumeration
     return NextResponse.json({
       success: true,
-      message: "If an account exists for this email, a password reset link has been sent.",
+      message: "If an account exists for this email, password recovery instructions will be sent if delivery is available.",
     });
   } catch {
     return NextResponse.json({ error: "Password recovery request failed." }, { status: 500 });

@@ -169,8 +169,8 @@ export function AccountDetail({ role, id }: { role: PortalRole; id: string }) {
                 message={
                   <>
                     {u.invitation_pending
-                      ? `Issues a new single-use invitation link for ${u.full_name} (valid for 72 hours). Any earlier link stops working.`
-                      : `Issues a single-use reset link for ${u.full_name} (valid for 30 minutes). Their current password keeps working until they use it; using it signs them out everywhere. Any earlier link stops working.`}
+                      ? `Issues a new single-use invitation link for ${u.full_name}. Any earlier link stops working.`
+                      : `Issues a single-use reset link for ${u.full_name}. Their current password keeps working until they use it; using it signs them out everywhere. Any earlier link stops working.`}
                     {error && <span className="mt-3 block text-red-600">{error}</span>}
                   </>
                 }

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAdminUser } from "@/lib/admin-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { sendAuthEmail } from "@/lib/server/resend-auth-email";
 
 const ManagePortalUserSchema = z.object({
   user_id: z.string().uuid(),
@@ -167,14 +168,22 @@ export async function POST(request: Request) {
   // Supabase's default email OTP/invite expiry is one hour; project configuration may override it.
 
 
+  const delivered = await sendAuthEmail({
+    to: email,
+    name: input.full_name,
+    link: actionLink,
+    kind: "invite",
+  });
+  if (!delivered) {
+    await rollback();
+    return NextResponse.json(
+      { detail: "The account was rolled back because the invitation email could not be sent. Verify Resend configuration and try again." },
+      { status: 503 },
+    );
+  }
+
   return NextResponse.json({
     ...profile,
-    invitation: {
-      purpose: "INVITE",
-      delivery: "MANUAL",
-      delivery_status: "SHOWN_ONCE",
-      expires_at: null,
-      link: actionLink,
-    },
+    invitation: { purpose: "INVITE", delivery: "EMAIL", delivery_status: "SENT", expires_at: null, link: null },
   }, { status: 201, headers: { "Cache-Control": "no-store, private" } });
 }

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAdminUser } from "@/lib/admin-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { sendAuthEmail } from "@/lib/server/resend-auth-email";
 
 export const dynamic = "force-dynamic";
 
@@ -40,11 +41,21 @@ export async function POST(_request: Request, context: { params: Promise<{ user_
     return NextResponse.json({ detail: "Unable to generate a secure link. Check the Supabase Auth configuration." }, { status: 502 });
   }
 
+  const delivered = await sendAuthEmail({
+    to: profile.email,
+    name: profile.email,
+    link: data.properties.action_link,
+    kind: purpose === "invite" ? "invite" : "recovery",
+  });
+  if (!delivered) {
+    return NextResponse.json({ detail: "Email delivery failed. The secure link was not exposed; verify Resend configuration and retry." }, { status: 503 });
+  }
+
   return NextResponse.json({
     purpose: purpose === "invite" ? "INVITE" : "RESET",
-    delivery: "MANUAL",
-    delivery_status: "SHOWN_ONCE",
+    delivery: "EMAIL",
+    delivery_status: "SENT",
     expires_at: null,
-    link: data.properties.action_link,
+    link: null,
   }, { headers: { "Cache-Control": "no-store, private" } });
 }
