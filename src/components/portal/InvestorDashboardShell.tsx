@@ -21,6 +21,7 @@ import {
   X,
   LogOut,
   ExternalLink,
+  UserRound,
 } from "lucide-react";
 import { usePortalAuth } from "@/context/PortalAuthContext";
 import { ThemeToggle } from "@/components/site/SiteHeader";
@@ -247,6 +248,7 @@ export function InvestorDashboardShell({ children }: InvestorDashboardShellProps
               </div>
 
               <div className="flex items-center gap-2 pt-1 border-t border-line">
+                <Link href="/investors/portal/profile" className="flex flex-1 items-center justify-center gap-2 rounded border border-line-strong bg-panel py-2 text-xs font-mono font-medium text-ink hover:border-brand hover:text-brand transition"><UserRound className="h-3.5 w-3.5" /><span>Profile</span></Link>
                 <button
                   type="button"
                   onClick={logout}
@@ -267,6 +269,7 @@ export function InvestorDashboardShell({ children }: InvestorDashboardShellProps
               >
                 {user?.full_name?.charAt(0) || "I"}
               </div>
+              <Link href="/investors/portal/profile" title="Profile" className="flex h-8 w-8 items-center justify-center rounded border border-line-strong text-ink hover:text-brand transition"><UserRound className="h-3.5 w-3.5" /></Link>
               <button
                 type="button"
                 onClick={logout}

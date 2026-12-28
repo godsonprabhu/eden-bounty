@@ -8,6 +8,12 @@ import { Button, DefinitionList, errorText, Field, FormError, fmtDateTime, PageH
 
 /** Profile, contact details, password change and sign-out. Shared by the customer and investor portals. */
 export function ProfilePanel() {
+  const { user } = usePortalAuth();
+  if (!user) return null;
+  return <ProfilePanelContent key={user.id} />;
+}
+
+function ProfilePanelContent() {
   const { area, user, csrfToken, refresh, logout } = usePortalAuth();
   const { toast } = useToast();
   const base = PORTAL_AREAS[area].api;

@@ -53,6 +53,8 @@ const NEXT_API_ROUTES: Record<string, string> = {
   "/public/contact": "/api/public/contact",
   "/customer/me": "/api/auth/supabase/me",
   "/investor/me": "/api/auth/supabase/me",
+  "/investor/profile": "/api/portal/investor/profile",
+  "/investor/password": "/api/portal/investor/password",
   "/investor/login": "/api/auth/supabase/login",
   "/customer/logout": "/api/auth/supabase/logout",
   "/investor/logout": "/api/auth/supabase/logout",
