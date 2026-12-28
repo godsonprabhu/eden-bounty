@@ -119,7 +119,7 @@ export async function checkPublicRateLimit(ip: string, scope: "contact" | "rfq")
 }
 
 export function stripHeaderInjection(value: string): string {
-  return value.replace(/[\\r\\n]+/g, " ").trim();
+  return value.replace(/[\r\n]+/g, " ").trim();
 }
 
 export function generateReferenceNumber(prefix: "EB-RFQ" | "EB-CNT"): string {
