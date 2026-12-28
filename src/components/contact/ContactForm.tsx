@@ -142,16 +142,16 @@ export function ContactForm() {
 
     try {
       const payload = {
-        first_name: form.firstName.trim(),
-        last_name: form.lastName.trim(),
-        email: form.email.trim().toLowerCase(),
+        full_name: [form.firstName.trim(), form.lastName.trim()].filter(Boolean).join(" "),
+        business_email: form.email.trim().toLowerCase(),
         company_name: form.company.trim(),
         country: form.country.trim(),
-        comments: form.comments.trim(),
+        subject: "General Contact",
+        message: form.comments.trim(),
         website_url_hp: form.website || undefined,
       };
 
-      const res = await fetch("/api/v1/public/contact", {
+      const res = await fetch("/api/public/contact", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

@@ -746,7 +746,7 @@ export function TradeEnquiryForm({
       }
       const idempotencyKey = submissionIdempotencyRef.current.key;
 
-      const res = await fetch("/api/v1/public/rfq/enquire", {
+      const res = await fetch("/api/public/rfq/enquire", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -754,7 +754,7 @@ export function TradeEnquiryForm({
           "Idempotency-Key": idempotencyKey,
         },
         credentials: "include",
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...payload, idempotency_key: idempotencyKey }),
       });
 
       if (!res.ok) {

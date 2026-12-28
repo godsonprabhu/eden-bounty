@@ -1,0 +1,623 @@
+name: Portal Auth Repair CI
+
+on:
+  pull_request:
+    branches:
+      - release/v2.2.0-rc1
+  push:
+    branches:
+      - fix/admin-session-and-portal-account-creation
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: portal-auth-repair-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Typecheck, lint and production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Report and enforce dependency security findings
+        run: |
+          set +e
+          npm audit --audit-level=moderate --json > /tmp/npm-audit.json
+          audit_status=$?
+          set -e
+          node <<'NODE'
+          const report = require("/tmp/npm-audit.json");
+          console.log("Dependency audit summary:", JSON.stringify(report.metadata?.vulnerabilities ?? {}, null, 2));
+          for (const [name, item] of Object.entries(report.vulnerabilities ?? {})) {
+            console.log(JSON.stringify({
+              package: name,
+              severity: item.severity,
+              direct: item.isDirect,
+              range: item.range,
+              fixAvailable: item.fixAvailable,
+              via: (item.via ?? []).map(v => typeof v === "string" ? v : ({
+                title: v.title, url: v.url, range: v.range
+              }))
+            }));
+          }
+          NODE
+          if [ "$audit_status" -ne 0 ]; then
+            echo "Dependency audit failed at the moderate severity threshold."
+            exit "$audit_status"
+          fi
+
+      - name: TypeScript validation
+        run: npm run typecheck
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: test-anon-key
+          NEXT_PUBLIC_USE_SUPABASE_AUTH: "true"
+
+      - name: ESLint
+        run: npm run lint
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: test-anon-key
+          NEXT_PUBLIC_USE_SUPABASE_AUTH: "true"
+
+      - name: Production build
+        run: npm run build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: test-anon-key
+          NEXT_PUBLIC_USE_SUPABASE_AUTH: "true"
+          SUPABASE_SERVICE_ROLE_KEY: ci-placeholder-not-a-secret
+          NEXT_PUBLIC_SITE_URL: https://www.edenbounty.org
+
+  backend-tests:
+    name: Backend tests on isolated PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: eden_bounty_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d eden_bounty_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Apply backend migrations to disposable CI database
+        working-directory: backend
+        env:
+          APP_ENV: test
+          DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/eden_bounty_test
+        run: alembic upgrade head
+
+      - name: Run backend test suite
+        working-directory: backend
+        env:
+          APP_ENV: test
+          DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/eden_bounty_ci_app
+          TEST_DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/eden_bounty_test
+        run: pytest -q
+
+  browser-acceptance:
+    name: Full Chromium browser acceptance on disposable stack
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Install backend dependencies in isolated virtual environment
+        working-directory: backend
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/pip install -r requirements.txt
+
+      - name: Install Playwright Chrome and OS dependencies
+        run: npx playwright install --with-deps chrome
+
+      - name: Run full browser acceptance suite against disposable PostgreSQL
+        run: npm run test:e2e:local
+        env:
+          CI: "true"
+          NEXT_PUBLIC_USE_SUPABASE_AUTH: "false"
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-not-a-secret
+
+  staging-auth-integration:
+    name: Staging Supabase Auth lifecycle
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SUPABASE_URL: https://xadfcofjbakeuohrivda.supabase.co
+      SUPABASE_ANON_KEY: sb_publishable_8xfQ1s_zuk9smJpkyQMgKw_-R3q17xw
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.STAGING_SUPABASE_SERVICE_ROLE_KEY }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify staging credentials are configured
+        run: |
+          test -n "$SUPABASE_SERVICE_ROLE_KEY" || { echo "Missing STAGING_SUPABASE_SERVICE_ROLE_KEY"; exit 1; }
+
+      - name: Install application dependencies
+        run: npm ci
+
+      - name: Build Next.js against staging Supabase
+        run: npm run build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ env.SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ env.SUPABASE_ANON_KEY }}
+          NEXT_PUBLIC_USE_SUPABASE_AUTH: "true"
+          NEXT_PUBLIC_SITE_URL: https://www.edenbounty.org
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.STAGING_SUPABASE_SERVICE_ROLE_KEY }}
+
+      - name: Test real Next.js admin provisioning API against staging
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ env.SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ env.SUPABASE_ANON_KEY }}
+          NEXT_PUBLIC_USE_SUPABASE_AUTH: "true"
+          NEXT_PUBLIC_SITE_URL: https://www.edenbounty.org
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.STAGING_SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          npm run start -- --hostname 127.0.0.1 --port 3000 > /tmp/eden-next.log 2>&1 &
+          SERVER_PID=$!
+          cleanup() {
+            kill "$SERVER_PID" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3000/api/auth/supabase/me >/dev/null; then break; fi
+            sleep 2
+          done
+          node <<'NODE'
+          const base = "http://127.0.0.1:3000";
+          const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+          const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+          const service = process.env.SUPABASE_SERVICE_ROLE_KEY;
+          const suffix = `${Date.now()}-${crypto.randomUUID().slice(0,8)}`;
+          const adminEmail = `ci-superadmin-${suffix}@example.invalid`;
+          const customerEmail = `ci-customer-${suffix}@example.invalid`;
+          const password = `Staging-API-${crypto.randomUUID()}-Aa9!`;
+          let adminId, customerId, investorId, cookie = "";
+          async function supa(path, method = "GET", body, key = service) {
+            const r = await fetch(url + path, {
+              method, headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+              ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+            });
+            const text = await r.text(); let data = {};
+            try { data = text ? JSON.parse(text) : {}; } catch {}
+            if (!r.ok) throw new Error(`Supabase ${method} ${path}: HTTP ${r.status}`);
+            return data;
+          }
+          async function supaDeleteIfPresent(path) {
+            try {
+              await supa(path, "DELETE");
+            } catch (error) {
+              if (!String(error).includes("HTTP 404")) throw error;
+            }
+          }
+          async function app(path, method = "GET", body) {
+            const r = await fetch(base + path, {
+              method, headers: { ...(cookie ? { Cookie: cookie } : {}), "Content-Type": "application/json" },
+              ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+              redirect: "manual",
+            });
+            const setCookies = r.headers.getSetCookie?.() ?? [];
+            if (setCookies.length) cookie = setCookies.map(x => x.split(";")[0]).join("; ");
+            const text = await r.text(); let data = {};
+            try { data = text ? JSON.parse(text) : {}; } catch {}
+            return { status: r.status, data };
+          }
+          try {
+            // Clean up orphaned synthetic CI administrators from an interrupted prior run.
+            const staleAdmins = await supa("/rest/v1/admin_users?email=like.ci-superadmin-*@example.invalid&select=id,email");
+            for (const stale of staleAdmins) {
+              await supa(`/rest/v1/audit_logs?actor_admin_id=eq.${stale.id}`, "DELETE");
+              await supa(`/rest/v1/admin_users?id=eq.${stale.id}`, "DELETE");
+              await supaDeleteIfPresent(`/auth/v1/admin/users/${stale.id}`);
+            }
+            const admin = await supa("/auth/v1/admin/users", "POST", {
+              email: adminEmail, password, email_confirm: true,
+              app_metadata: { role: "SUPER_ADMIN" },
+              user_metadata: { full_name: "Staging CI Super Admin" },
+            });
+            adminId = admin.user?.id ?? admin.id;
+            if (!adminId) throw new Error("Staging admin Auth user creation returned no ID");
+            await supa("/rest/v1/admin_users", "POST", {
+              id: adminId, email: adminEmail, password_hash: "!staging-auth-managed",
+              first_name: "Staging", last_name: "CI", is_active: true,
+            });
+            console.log("PASS: temporary staging super-admin provisioned");
+
+            const login = await app("/api/auth/supabase/login", "POST", { email: adminEmail, password });
+            if (login.status !== 200 || !login.data.success || !cookie) {
+              throw new Error(`Next.js admin login failed (HTTP ${login.status})`);
+            }
+            console.log("PASS: Next.js admin login and SSR cookies");
+
+            const me = await app("/api/auth/supabase/me");
+            if (me.status !== 200 || me.data.user?.role !== "SUPER_ADMIN") {
+              throw new Error(`Next.js session identity check failed (HTTP ${me.status})`);
+            }
+            console.log("PASS: Next.js session identity and role");
+
+            const created = await app("/api/admin/portal-users", "POST", {
+              role: "CUSTOMER", email: customerEmail, full_name: "Staging API Customer",
+              company_name: "CI Verification", contact_number: "", country: "India",
+            });
+            if (created.status !== 201 || !created.data.id || created.data.email !== customerEmail) {
+              throw new Error(`Admin customer provisioning API failed (HTTP ${created.status})`);
+            }
+            customerId = created.data.id;
+            const authUser = await supa(`/auth/v1/admin/users/${customerId}`);
+            const profiles = await supa(`/rest/v1/portal_users?id=eq.${customerId}&select=id,email,role,auth_provider,is_active`);
+            const authRecord = authUser.user ?? authUser;
+            const authRoleMatches = authRecord.app_metadata?.role === "CUSTOMER";
+            const profileMatches = profiles.length === 1 &&
+              profiles[0].id === customerId &&
+              profiles[0].role === "CUSTOMER" &&
+              profiles[0].auth_provider === "SUPABASE";
+            if (!authRoleMatches || !profileMatches) {
+              console.error("Provisioning verification diagnostics:", {
+                authUserShape: Object.keys(authUser),
+                authRoleMatches,
+                profileCount: profiles.length,
+                profileIdMatches: profiles[0]?.id === customerId,
+                profileRole: profiles[0]?.role ?? null,
+                profileProvider: profiles[0]?.auth_provider ?? null,
+              });
+              throw new Error("Auth identity and portal profile UUID/role/provider do not match");
+            }
+            console.log("PASS: Next.js admin API creates matching Auth identity and CUSTOMER profile");
+
+            const duplicate = await app("/api/admin/portal-users", "POST", {
+              role: "CUSTOMER", email: customerEmail, full_name: "Duplicate Customer",
+            });
+            if (duplicate.status !== 409) throw new Error(`Duplicate email was not rejected (HTTP ${duplicate.status})`);
+            console.log("PASS: Next.js admin API rejects duplicate account email");
+
+            // Exercise investor archive/restore through the actual Next.js routes.
+            const investorEmail = `ci-investor-${suffix}@example.invalid`;
+            const investor = await app("/api/admin/portal-users", "POST", {
+              role: "INVESTOR", email: investorEmail, full_name: "Staging API Investor",
+              company_name: "CI Verification", contact_number: "", country: "India",
+            });
+            if (investor.status !== 201 || !investor.data.id) {
+              throw new Error(`Admin investor provisioning API failed (HTTP ${investor.status})`);
+            }
+            investorId = investor.data.id;
+            const investorProfilePath = `/rest/v1/portal_users?id=eq.${investorId}&select=id,role,is_active,archived_at`;
+            const investorArchive = await app(`/api/admin/portal-users/${investorId}/archive`, "POST");
+            if (investorArchive.status !== 200 || !investorArchive.data.success) {
+              throw new Error(`Investor archive API failed (HTTP ${investorArchive.status})`);
+            }
+            const archivedProfiles = await supa(investorProfilePath);
+            const archivedAuthResult = await supa(`/auth/v1/admin/users/${investorId}`);
+            const archivedAuth = archivedAuthResult.user ?? archivedAuthResult;
+            if (archivedProfiles.length !== 1 || archivedProfiles[0].is_active !== false ||
+                !archivedProfiles[0].archived_at || !archivedAuth.banned_until ||
+                Date.parse(archivedAuth.banned_until) <= Date.now()) {
+              throw new Error("Investor archive did not synchronously deactivate the profile and ban Supabase Auth");
+            }
+            console.log("PASS: investor archive deactivates profile and bans Supabase Auth");
+
+            const investorRestore = await app(`/api/admin/portal-users/${investorId}/restore`, "POST");
+            if (investorRestore.status !== 200 || !investorRestore.data.success) {
+              throw new Error(`Investor restore API failed (HTTP ${investorRestore.status})`);
+            }
+            const restoredProfiles = await supa(investorProfilePath);
+            const restoredAuthResult = await supa(`/auth/v1/admin/users/${investorId}`);
+            const restoredAuth = restoredAuthResult.user ?? restoredAuthResult;
+            const stillBanned = restoredAuth.banned_until && Date.parse(restoredAuth.banned_until) > Date.now();
+            if (restoredProfiles.length !== 1 || restoredProfiles[0].is_active !== true ||
+                restoredProfiles[0].archived_at !== null || stillBanned) {
+              throw new Error("Investor restore did not restore profile state and remove the Auth ban");
+            }
+            console.log("PASS: investor restore reactivates profile and removes Supabase Auth ban");
+
+            // Foreign browser origins must be rejected before either public route touches storage.
+            for (const route of ["/api/public/contact", "/api/public/rfq/enquire"]) {
+              const rejected = await fetch(base + route, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", Origin: "https://untrusted.example" },
+                body: JSON.stringify({})
+              });
+              if (rejected.status !== 403) {
+                throw new Error(`Public intake origin policy failed for ${route} (HTTP ${rejected.status})`);
+              }
+            }
+            console.log("PASS: contact and RFQ routes reject foreign Origin headers before processing");
+
+            // Verify the shared Postgres-backed limiter is atomic and shared across requests.
+            for (const route of ["/api/public/contact", "/api/public/rfq/enquire"]) {
+              const testIp = route.includes("contact") ? "198.51.100.41" : "198.51.100.42";
+              for (let attempt = 1; attempt <= 10; attempt++) {
+                const allowed = await fetch(base + route, {
+                  method: "POST",
+                  headers: {
+                    "Content-Type": "application/json",
+                    "X-Forwarded-For": testIp
+                  },
+                  body: JSON.stringify({})
+                });
+                if (allowed.status !== 422) {
+                  throw new Error(`Shared rate limiter rejected request ${attempt} for ${route} (HTTP ${allowed.status})`);
+                }
+              }
+              const limited = await fetch(base + route, {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  "X-Forwarded-For": testIp
+                },
+                body: JSON.stringify({})
+              });
+              if (limited.status !== 429 || limited.headers.get("retry-after") !== "60") {
+                throw new Error(`Shared rate limiter did not block request 11 for ${route} (HTTP ${limited.status})`);
+              }
+            }
+            console.log("PASS: shared Postgres rate limiter allows 10 requests and blocks request 11 on both public intake routes");
+
+            // Exercise both public intake routes against the staging database.
+            const rfqDivisionId = `ci-rfq-${suffix}`;
+            const contactDivisionId = "general-contact";
+            let rfqReference = null;
+            let contactReference = null;
+            let createdRfqDivision = false;
+            let createdContactDivision = false;
+            async function rest(path, method = "GET", body) {
+              const r = await fetch(url + path, {
+                method,
+                headers: { apikey: service, Authorization: `Bearer ${service}`, "Content-Type": "application/json", Prefer: "return=representation" },
+                ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+              });
+              const text = await r.text(); let data = [];
+              try { data = text ? JSON.parse(text) : []; } catch {}
+              if (!r.ok) throw new Error(`Staging REST ${method} ${path} failed (HTTP ${r.status}): ${text.slice(0,300)}`);
+              return data;
+            }
+            try {
+              const contactDivisions = await rest(`/rest/v1/divisions?id=eq.${contactDivisionId}&select=id`);
+              if (!contactDivisions.length) {
+                await rest("/rest/v1/divisions", "POST", {
+                  id: contactDivisionId, code: "CI-CONTACT", name: "CI Contact Fixture",
+                  sector: "CI", accent_color: "#777777", is_active: true
+                });
+                createdContactDivision = true;
+              }
+              await rest("/rest/v1/divisions", "POST", {
+                id: rfqDivisionId, code: `CI-${suffix.slice(-8)}`, name: "CI RFQ Fixture",
+                sector: "CI", accent_color: "#777777", is_active: true
+              });
+              createdRfqDivision = true;
+
+              const rfqPayload = {
+                full_name: "CI RFQ Submission", company_name: "Eden Bounty CI",
+                business_email: `ci-rfq-${suffix}@example.invalid`, country: "India",
+                division_id: rfqDivisionId, product_focus: "Mineral water",
+                specifications: "Automated staging RFQ integration test"
+              };
+              const rfqResponse = await fetch(base + "/api/public/rfq/enquire", {
+                method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": `ci-rfq-key-${suffix}` },
+                body: JSON.stringify(rfqPayload)
+              });
+              const rfqData = await rfqResponse.json();
+              if (rfqResponse.status !== 201 || !rfqData.success || !rfqData.data?.reference_number) {
+                throw new Error(`RFQ staging submission failed (HTTP ${rfqResponse.status}): ${JSON.stringify(rfqData)}`);
+              }
+              rfqReference = rfqData.data.reference_number;
+              const rfqRows = await rest(`/rest/v1/enquiries?reference_number=eq.${encodeURIComponent(rfqReference)}&select=id,reference_number,initial_division_id,quantity,unit_of_measurement`);
+              if (rfqRows.length !== 1 || rfqRows[0].initial_division_id !== rfqDivisionId || rfqRows[0].quantity !== null) {
+                throw new Error("RFQ staging database persistence or optional-field verification failed");
+              }
+              const rfqDuplicate = await fetch(base + "/api/public/rfq/enquire", {
+                method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": `ci-rfq-key-${suffix}` },
+                body: JSON.stringify(rfqPayload)
+              });
+              const rfqDuplicateData = await rfqDuplicate.json();
+              if (rfqDuplicate.status !== 201 || rfqDuplicateData.data?.reference_number !== rfqReference) {
+                throw new Error("RFQ idempotency replay did not return the original enquiry");
+              }
+              console.log("PASS: RFQ route accepts optional quantity/unit, persists staging record and enforces idempotency");
+
+              const contactPayload = {
+                full_name: "CI Contact Submission", company_name: "Eden Bounty CI",
+                business_email: `ci-contact-${suffix}@example.invalid`, country: "India",
+                subject: "General Contact", message: "Test test msg test - staging integration"
+              };
+              const contactResponse = await fetch(base + "/api/public/contact", {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(contactPayload)
+              });
+              const contactData = await contactResponse.json();
+              if (contactResponse.status !== 201 || !contactData.success || !contactData.data?.reference_number) {
+                throw new Error(`Contact staging submission failed (HTTP ${contactResponse.status}): ${JSON.stringify(contactData)}`);
+              }
+              contactReference = contactData.data.reference_number;
+              const contactRows = await rest(`/rest/v1/enquiries?reference_number=eq.${encodeURIComponent(contactReference)}&select=id,reference_number,initial_division_id,specifications`);
+              if (contactRows.length !== 1 || contactRows[0].initial_division_id !== contactDivisionId ||
+                  contactRows[0].specifications !== contactPayload.message) {
+                throw new Error("Contact staging database persistence verification failed");
+              }
+              console.log("PASS: Contact route accepts client message and persists staging record");
+              await rest(`/rest/v1/enquiries?reference_number=in.(${encodeURIComponent(rfqReference)},${encodeURIComponent(contactReference)})`, "DELETE");
+              if (createdRfqDivision) await rest(`/rest/v1/divisions?id=eq.${rfqDivisionId}`, "DELETE");
+              if (createdContactDivision) await rest(`/rest/v1/divisions?id=eq.${contactDivisionId}`, "DELETE");
+              createdRfqDivision = false;
+              createdContactDivision = false;
+              console.log("PASS: RFQ and Contact staging fixtures cleaned up");
+            } catch (error) {
+              try { if (rfqReference) await rest(`/rest/v1/enquiries?reference_number=eq.${encodeURIComponent(rfqReference)}`, "DELETE"); } catch {}
+              try { if (contactReference) await rest(`/rest/v1/enquiries?reference_number=eq.${encodeURIComponent(contactReference)}`, "DELETE"); } catch {}
+              try { if (createdRfqDivision) await rest(`/rest/v1/divisions?id=eq.${rfqDivisionId}`, "DELETE"); } catch {}
+              try { if (createdContactDivision) await rest(`/rest/v1/divisions?id=eq.${contactDivisionId}`, "DELETE"); } catch {}
+              throw error;
+            }
+          } finally {
+            if (investorId) {
+              await supa(`/rest/v1/portal_users?id=eq.${investorId}`, "DELETE");
+              await supaDeleteIfPresent(`/auth/v1/admin/users/${investorId}`);
+              console.log("PASS: temporary investor identity and profile cleaned up");
+            }
+            if (customerId) {
+              await supa(`/rest/v1/portal_users?id=eq.${customerId}`, "DELETE");
+              await supaDeleteIfPresent(`/auth/v1/admin/users/${customerId}`);
+              console.log("PASS: temporary customer identity and profile cleaned up");
+            }
+            if (adminId) {
+              await supa(`/rest/v1/audit_logs?actor_admin_id=eq.${adminId}`, "DELETE");
+              await supa(`/rest/v1/admin_users?id=eq.${adminId}`, "DELETE");
+              await supaDeleteIfPresent(`/auth/v1/admin/users/${adminId}`);
+              console.log("PASS: temporary super-admin identity and profile cleaned up");
+            }
+          }
+          NODE
+
+      - name: Exercise staging invitation, password and session lifecycle
+        run: |
+          node <<'NODE'
+          const base = process.env.SUPABASE_URL;
+          const anon = process.env.SUPABASE_ANON_KEY;
+          const service = process.env.SUPABASE_SERVICE_ROLE_KEY;
+          const email = `ci-auth-${Date.now()}-${Math.random().toString(16).slice(2)}@example.invalid`;
+          const password = `Staging-Only-${crypto.randomUUID()}-Aa9!`;
+          let userId = null;
+          let accessToken = null;
+          async function request(path, { key = anon, token = key, method, body } = {}) {
+            method ??= body === undefined ? "GET" : "POST";
+            const response = await fetch(base + path, {
+              method,
+              headers: {
+                apikey: key,
+                Authorization: `Bearer ${token}`,
+                "Content-Type": "application/json",
+              },
+              ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+            });
+            const text = await response.text();
+            let data = {};
+            try { data = text ? JSON.parse(text) : {}; } catch {}
+            if (!response.ok) {
+              throw new Error(`${method} ${path} failed with HTTP ${response.status}`);
+            }
+            return data;
+          }
+          try {
+            const generated = await request("/auth/v1/admin/generate_link", {
+              key: service,
+              token: service,
+              method: "POST",
+              body: {
+                type: "invite",
+                email,
+                options: { data: { full_name: "Staging CI Auth Probe" } },
+              },
+            });
+            userId = generated.user?.id ?? generated.id ?? null;
+            const properties = generated.properties ?? {};
+            const tokenHash = properties.hashed_token ?? generated.hashed_token;
+            if (!userId || !tokenHash) throw new Error("Invitation generation did not return user ID and token hash");
+            console.log("PASS: staging invitation token generated");
+
+            const verified = await request("/auth/v1/verify", {
+              body: { token_hash: tokenHash, type: "invite" },
+            });
+            accessToken = verified.access_token;
+            if (!accessToken || verified.user?.id !== userId) throw new Error("Invitation token verification returned unexpected identity");
+            console.log("PASS: invitation token accepted");
+
+            const updated = await request("/auth/v1/user", {
+              token: accessToken,
+              method: "PUT",
+              body: { password },
+            });
+            if (updated.id !== userId) throw new Error("Password setup returned unexpected identity");
+            console.log("PASS: invited user password setup");
+
+            const signedIn = await request("/auth/v1/token?grant_type=password", {
+              method: "POST",
+              body: { email, password },
+            });
+            if (signedIn.user?.id !== userId || !signedIn.access_token || !signedIn.refresh_token) {
+              throw new Error("Password login returned unexpected identity or session");
+            }
+            accessToken = signedIn.access_token;
+            console.log("PASS: password login");
+
+            const refreshed = await request("/auth/v1/token?grant_type=refresh_token", {
+              method: "POST",
+              body: { refresh_token: signedIn.refresh_token },
+            });
+            if (refreshed.user?.id !== userId || !refreshed.access_token) {
+              throw new Error("Session refresh returned unexpected identity");
+            }
+            accessToken = refreshed.access_token;
+            console.log("PASS: session refresh");
+
+            await request("/auth/v1/logout", { token: accessToken, method: "POST" });
+            accessToken = null;
+            console.log("PASS: logout");
+          } finally {
+            if (userId) {
+              await request(`/auth/v1/admin/users/${userId}`, {
+                key: service,
+                token: service,
+                method: "DELETE",
+              });
+              console.log("PASS: temporary staging Auth user removed");
+            }
+          }
+          NODE

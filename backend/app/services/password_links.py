@@ -108,6 +108,10 @@ async def issue_link(
     admin: AdminUser | None = None,
 ) -> IssuedLink:
     """Creates a new token for ``user`` (revoking earlier ones). Caller commits."""
+    if user.auth_provider == "SUPABASE":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Password links for this account are managed by Supabase Auth.")
+    if not user.is_active or user.archived_at is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Password links cannot be issued for an inactive or archived account.")
     now = datetime.now(UTC)
     await revoke_outstanding_tokens(db, user, now)
     raw = generate_link_token()
@@ -246,7 +250,7 @@ async def find_valid_token(
     if token is None or token.used_at is not None or token.revoked_at is not None or token.expires_at <= now:
         return None
     user = (await db.execute(select(PortalUser).where(PortalUser.id == token.portal_user_id).with_for_update())).scalar_one_or_none()
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or user.archived_at is not None or user.auth_provider == "SUPABASE":
         return None
     return token, user
 

@@ -6,7 +6,7 @@ import { createPageMetadata, webPageStructuredData } from "@/lib/seo";
 const seo = {
   title: "Cookie Policy",
   description:
-    "Exact cookies and browser storage used by EDEN BOUNTY Sdn. Bhd. for authentication, OAuth PKCE security, theme preferences, and consent management.",
+    "Exact cookies and browser storage used by EDEN BOUNTY Sdn. Bhd. for authentication, theme preferences, and consent management.",
   path: "/cookie-policy",
 };
 
@@ -57,12 +57,7 @@ const sections: LegalSection[] = [
               <td className="py-2.5 pr-4">Maintains authenticated investor portal sessions.</td>
               <td className="py-2.5">HTTP-only, Secure (prod), SameSite; session lifetime</td>
             </tr>
-            <tr>
-              <td className="py-2.5 pr-4 font-mono text-ink">eb_google_pkce</td>
-              <td className="py-2.5 pr-4">Strictly Necessary (Security)</td>
-              <td className="py-2.5 pr-4">Binds Google OAuth PKCE verifier and state during sign-in callback.</td>
-              <td className="py-2.5">HTTP-only, Secure (prod), SameSite=Lax; max 15 minutes (cleared on callback)</td>
-            </tr>
+
           </tbody>
         </table>
       </div>
@@ -109,7 +104,7 @@ const sections: LegalSection[] = [
       <>
         <p>
           Strictly necessary cookies cannot be disabled because they are required for secure sign-in, CSRF protection,
-          and OAuth PKCE verification. You can review or update your optional cookie preferences at any time using the
+          and session verification. You can review or update your optional cookie preferences at any time using the
           button below or the Cookie Preferences link in the site footer.
         </p>
         <div className="pt-2">

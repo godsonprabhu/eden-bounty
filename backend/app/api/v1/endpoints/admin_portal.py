@@ -149,7 +149,7 @@ def _jsonable(data: dict[str, Any]) -> dict[str, Any]:
 
 async def _get_portal_user(db: AsyncSession, user_id: UUID, role: str | None = None) -> PortalUser:
     user = (await db.execute(select(PortalUser).where(PortalUser.id == user_id))).scalar_one_or_none()
-    if not user or (role and user.role != role):
+    if not user or user.auth_provider == "SUPABASE" or (role and user.role != role):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found")
     return user
 
@@ -223,7 +223,7 @@ async def list_portal_users(
     if role not in PORTAL_ROLES:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="role must be CUSTOMER or INVESTOR")
     _require_role_access(admin, role)
-    stmt = select(PortalUser).where(PortalUser.role == role)
+    stmt = select(PortalUser).where(PortalUser.role == role, PortalUser.auth_provider == "LEGACY")
     if not include_archived:
         stmt = stmt.where(PortalUser.archived_at.is_(None))
     stmt = stmt.order_by(PortalUser.created_at.desc())
@@ -414,6 +414,8 @@ async def archive_portal_user(user_id: UUID, request: Request, db: Db, admin: Ad
     """Archives a customer or investor account without deleting historical financial or audit records."""
     user = await _get_portal_user(db, user_id)
     _require_role_access(admin, user.role)
+    if user.auth_provider == "SUPABASE":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Invitation and password links are managed by Supabase Auth for this account.")
     if user.archived_at is not None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Account is already archived")
 
@@ -558,6 +560,8 @@ async def issue_verification_link(
     production email mode, the link is dispatched via SMTP."""
     user = await _get_portal_user(db, user_id)
     _require_role_access(admin, user.role)
+    if user.auth_provider == "SUPABASE":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email verification is managed by Supabase Auth for this account.")
     if user.archived_at is not None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Restore the archived account before sending it a link")
     if not user.is_active:

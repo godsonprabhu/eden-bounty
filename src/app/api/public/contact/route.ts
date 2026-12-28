@@ -5,6 +5,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import {
   checkPublicRateLimit,
   generateReferenceNumber,
+  isAllowedPublicIntakeOrigin,
   sendResendNotification,
   stripHeaderInjection,
 } from "@/lib/public-intake";
@@ -16,14 +17,21 @@ const ContactSchema = z.object({
   contact_number: z.string().trim().max(50).optional().default("N/A"),
   country: z.string().trim().max(100).optional().default("N/A"),
   subject: z.string().trim().min(2).max(255).optional().default("General Contact"),
-  message: z.string().trim().min(2).max(5000),
+  message: z.string().trim().min(10).max(5000),
   website_url_hp: z.string().optional(),
 });
 
 export async function POST(request: Request) {
+  if (!isAllowedPublicIntakeOrigin(request.headers)) {
+    return NextResponse.json({ detail: "Request origin not permitted by security policy" }, { status: 403 });
+  }
+
   const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "127.0.0.1";
-  if (!checkPublicRateLimit(ip)) {
-    return NextResponse.json({ detail: "Too many requests. Please try again later." }, { status: 429 });
+  if (!await checkPublicRateLimit(ip, "contact")) {
+    return NextResponse.json({ detail: "Too many requests. Please try again later." }, {
+      status: 429,
+      headers: { "Retry-After": "60", "Cache-Control": "no-store" },
+    });
   }
 
   try {
@@ -39,6 +47,35 @@ export async function POST(request: Request) {
         success: true,
         data: { reference_number: generateReferenceNumber("EB-CNT"), status: "NEW", message: "Contact enquiry received." },
       }, { status: 201 });
+    }
+
+    if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH !== "true") {
+      const backendUrl = process.env.INTERNAL_BACKEND_URL;
+      if (!backendUrl) {
+        return NextResponse.json({ detail: "Contact service is not configured." }, { status: 503 });
+      }
+      const nameParts = d.full_name.trim().split(/\s+/);
+      const firstName = nameParts.shift() || "";
+      const lastName = nameParts.join(" ") || firstName;
+      const upstream = await fetch(new URL("/api/v1/public/contact", backendUrl), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(request.headers.get("origin") ? { Origin: request.headers.get("origin")! } : {}),
+        },
+        body: JSON.stringify({
+          first_name: firstName,
+          last_name: lastName,
+          email: d.business_email,
+          company_name: d.company_name || "Individual",
+          country: d.country || "N/A",
+          comments: d.message,
+          website_url_hp: d.website_url_hp,
+        }),
+        cache: "no-store",
+      });
+      const body = await upstream.json().catch(() => ({ detail: "Contact service returned an invalid response." }));
+      return NextResponse.json(body, { status: upstream.status, headers: { "Cache-Control": "no-store" } });
     }
 
     const admin = createSupabaseAdminClient();

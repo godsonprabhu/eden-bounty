@@ -314,7 +314,8 @@ export interface PasswordLink {
   delivery: "EMAIL" | "MANUAL";
   /** SENT: accepted by the mail server. FAILED: not sent, link revoked. SHOWN_ONCE: MANUAL delivery. */
   delivery_status: "SENT" | "FAILED" | "SHOWN_ONCE" | "PENDING";
-  expires_at: string;
+  /** Supabase Auth controls link expiry; null when the provider does not expose its configured expiry. */
+  expires_at: string | null;
   link: string | null;
 }
 

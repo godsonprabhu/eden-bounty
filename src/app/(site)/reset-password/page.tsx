@@ -4,7 +4,14 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { ArrowRight, Eye, EyeOff, Loader2, Lock } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { api } from "@/lib/api";
 import { AuthAlert, AuthCard, authButtonCls, authInputCls, authLabelCls } from "@/components/site/AuthCard";
+
+declare global {
+  interface Window {
+    __ebLinkToken?: string;
+  }
+}
 
 type State =
   | { kind: "checking" }
@@ -30,6 +37,7 @@ export default function ResetPasswordPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const handledRef = useRef(false);
+  const legacyTokenRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (handledRef.current) return;
@@ -44,12 +52,15 @@ export default function ResetPasswordPage() {
     const type = search.get("type") || hash.get("type");
     const accessToken = hash.get("access_token");
     const refreshToken = hash.get("refresh_token");
+    // The route layout captures fragment tokens before hydration and removes them from
+    // browser history/referrer exposure. Consume the in-memory value exactly once.
+    const legacyToken = window.__ebLinkToken ?? hash.get("token");
+    if (window.__ebLinkToken) delete window.__ebLinkToken;
 
     if (window.location.search || window.location.hash) {
       window.history.replaceState(null, "", window.location.pathname);
     }
 
-    const supabase = createSupabaseBrowserClient();
     (async () => {
       if (errCode || errDesc) {
         setState({
@@ -59,14 +70,28 @@ export default function ResetPasswordPage() {
         return;
       }
       try {
+        // The disposable browser suite exercises the retained FastAPI legacy mode.
+        // Production Supabase mode continues to use Supabase OTP/PKCE verification below.
+        if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH !== "true") {
+          if (!legacyToken) {
+            setState({ kind: "invalid", message: INVALID });
+            return;
+          }
+          legacyTokenRef.current = legacyToken;
+          await api("/auth/password/status", { method: "POST", body: { token: legacyToken } });
+          setState({ kind: "ready" });
+          return;
+        }
+
+        const supabase = createSupabaseBrowserClient();
         if (code) {
           const { error: exErr } = await supabase.auth.exchangeCodeForSession(code);
           if (exErr) throw exErr;
           setState({ kind: "ready" });
           return;
         }
-        if (tokenHash && type === "recovery") {
-          const { error: vErr } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: "recovery" });
+        if (tokenHash && (type === "recovery" || type === "invite")) {
+          const { error: vErr } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type });
           if (vErr) throw vErr;
           setState({ kind: "ready" });
           return;
@@ -97,6 +122,18 @@ export default function ResetPasswordPage() {
     setBusy(true);
     setError(null);
     try {
+      if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH !== "true") {
+        const token = legacyTokenRef.current;
+        if (!token) throw new Error("Password link is no longer available.");
+        await api("/auth/password/reset", {
+          method: "POST",
+          body: { token, new_password: password },
+        });
+        legacyTokenRef.current = null;
+        setState({ kind: "done" });
+        return;
+      }
+
       const supabase = createSupabaseBrowserClient();
       const { error: uErr } = await supabase.auth.updateUser({ password });
       if (uErr) {
@@ -114,13 +151,13 @@ export default function ResetPasswordPage() {
 
   return (
     <AuthCard
-      eyebrow="Account recovery"
+      eyebrow="Account setup and recovery"
       title="Set a new password"
       intro="Choose a strong password (at least 12 characters with upper/lower-case letters, a number, and a symbol)."
     >
       {state.kind === "checking" && (
         <div className="flex items-center gap-2 text-sm text-[var(--fg-muted)] py-4">
-          <Loader2 className="w-4 h-4 animate-spin" /> Verifying recovery link…
+          <Loader2 className="w-4 h-4 animate-spin" /> Verifying secure account link…
         </div>
       )}
 
@@ -185,14 +222,14 @@ export default function ResetPasswordPage() {
 
           <button type="submit" disabled={!canSubmit} className={authButtonCls}>
             {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />}
-            Update password
+            Save password
           </button>
         </form>
       )}
 
       {state.kind === "done" && (
         <div className="space-y-4">
-          <AuthAlert tone="ok">Your password has been updated. You can now sign in.</AuthAlert>
+          <AuthAlert tone="ok">{process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true" ? "Your password has been updated. You can now sign in." : "Your password has been saved. Any other signed-in sessions were signed out."}</AuthAlert>
           <Link href="/login" className={authButtonCls}>
             Continue to sign in <ArrowRight className="w-4 h-4" />
           </Link>

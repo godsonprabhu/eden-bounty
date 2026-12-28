@@ -79,6 +79,9 @@ async def authenticate_portal_user(
     if not user:
         await asyncio.to_thread(verify_dummy_password)
         return SignInOutcome(reason="unknown_account")
+    if user.auth_provider == "SUPABASE":
+        await asyncio.to_thread(verify_dummy_password)
+        return SignInOutcome(account=user, reason="supabase_auth_managed")
     if role is not None and user.role != role:
         await asyncio.to_thread(verify_dummy_password)
         return SignInOutcome(account=user, reason="wrong_portal")

@@ -64,7 +64,7 @@ export function PasswordLinkDialog({
     <Dialog open title={shown.purpose === "INVITE" ? "Invitation link" : "Password reset link"} onClose={close} busy={retrying}>
       {shown.delivery === "EMAIL" && shown.delivery_status === "SENT" ? (
         <p role="status" className="text-sm leading-relaxed text-ink-muted">
-          The mail server accepted the single-use {kind} email to <strong className="text-ink">{email}</strong>. The link expires {fmtDateTime(shown.expires_at)}. Any earlier link for this account no longer works. If it does not arrive (check the spam folder), issue a new link.
+          The mail server accepted the single-use {kind} email to <strong className="text-ink">{email}</strong>. The link expiry is controlled by the Supabase Auth project settings. Any earlier link for this account no longer works. If it does not arrive (check the spam folder), issue a new link.
         </p>
       ) : shown.delivery === "EMAIL" ? (
         <div className="space-y-4 text-sm leading-relaxed text-ink-muted">
@@ -93,7 +93,7 @@ export function PasswordLinkDialog({
             </Button>
           </div>
           <ul className="list-disc space-y-1 pl-5 text-xs">
-            <li>It expires {fmtDateTime(shown.expires_at)} and works once. Any earlier link for this account no longer works.</li>
+            <li>It works once. Its expiry is controlled by the Supabase Auth project settings. Any earlier link for this account no longer works.</li>
             <li>This is the only time the link is shown. If it is lost, issue a new one.</li>
             <li>The account holder chooses their own password; it is never visible to administrators.</li>
           </ul>

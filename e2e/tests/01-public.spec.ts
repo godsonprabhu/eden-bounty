@@ -16,7 +16,7 @@ test("public navigation and active divisions render", async ({ page }) => {
 
 test("public SEO metadata, sitemap, robots rules, and private noindex are correct", async ({ page }) => {
   test.setTimeout(90_000);
-  const canonicalBase = "https://eden-bounty-client.vercel.app";
+  const canonicalBase = "https://www.edenbounty.org";
   await page.goto("/");
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", canonicalBase);
   await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /Malaysia-based wholesale trading company/);
@@ -66,11 +66,19 @@ test("public SEO metadata, sitemap, robots rules, and private noindex are correc
 
   for (const privatePath of ["/login", "/register", "/forgot-password", "/reset-password", "/verify-email", "/auth/google/callback", "/investors/login"]) {
     await page.goto(privatePath, { waitUntil: "domcontentloaded" });
-    await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+    const robotsDirectives = await page.locator('meta[name="robots"]').evaluateAll((elements) =>
+      elements.map((element) => element.getAttribute("content") ?? ""),
+    );
+    expect(robotsDirectives.length).toBeGreaterThan(0);
+    expect(robotsDirectives.every((content) => /noindex/i.test(content))).toBe(true);
   }
 
   await loginAdmin(page);
-  await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+  const adminRobotsDirectives = await page.locator('meta[name="robots"]').evaluateAll((elements) =>
+    elements.map((element) => element.getAttribute("content") ?? ""),
+  );
+  expect(adminRobotsDirectives.length).toBeGreaterThan(0);
+  expect(adminRobotsDirectives.every((content) => /noindex/i.test(content))).toBe(true);
 });
 
 test("about and services pages are reachable from the public navigation", async ({ page }) => {
@@ -104,7 +112,7 @@ test("RFQ enforces required fields and submits synthetic data", async ({ page })
   await expect(page.getByRole("button", { name: /Submit Official RFQ Online/ })).toBeVisible();
 
   const submitted = page.waitForResponse((response) =>
-    response.url().includes("/api/v1/public/rfq/enquire") && response.request().method() === "POST",
+    response.url().includes("/api/public/rfq/enquire") && response.request().method() === "POST",
   );
   await page.getByRole("button", { name: /Submit Official RFQ Online/ }).click();
   const response = await submitted;
@@ -132,7 +140,7 @@ test("contact form submits successfully through same-origin proxy and rejects fo
   await page.locator('textarea[name="comments"]').fill("Requesting corporate liaison contact for commercial partnership.");
 
   const submitted = page.waitForResponse((response) =>
-    response.url().includes("/api/v1/public/contact") && response.request().method() === "POST",
+    response.url().includes("/api/public/contact") && response.request().method() === "POST",
   );
   await page.getByRole("button", { name: /Send Message/ }).click();
   const response = await submitted;

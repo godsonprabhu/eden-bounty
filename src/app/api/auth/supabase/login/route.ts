@@ -31,7 +31,35 @@ export async function POST(request: Request) {
       );
     }
 
-    const role = (data.user.app_metadata?.role as string | undefined) || "CUSTOMER";
+    const role = data.user.app_metadata?.role as string | undefined;
+    const allowedRoles = ["ADMIN", "SUPER_ADMIN", "CUSTOMER", "INVESTOR"];
+    if (!role || !allowedRoles.includes(role)) {
+      await supabase.auth.signOut();
+      return NextResponse.json({ error: "This account does not have a valid portal role." }, { status: 403 });
+    }
+
+    if (role === "CUSTOMER" || role === "INVESTOR") {
+      const { data: profile, error: profileError } = await supabase
+        .from("portal_users")
+        .select("id,role,is_active,archived_at")
+        .eq("id", data.user.id)
+        .maybeSingle();
+      if (profileError || !profile || profile.role !== role || !profile.is_active || profile.archived_at) {
+        await supabase.auth.signOut();
+        return NextResponse.json({ error: "This portal account is inactive or unavailable." }, { status: 403 });
+      }
+    } else {
+      const { data: adminProfile, error: adminError } = await supabase
+        .from("admin_users")
+        .select("id,is_active")
+        .eq("id", data.user.id)
+        .maybeSingle();
+      if (adminError || !adminProfile || !adminProfile.is_active) {
+        await supabase.auth.signOut();
+        return NextResponse.json({ error: "This administrator account is inactive or unavailable." }, { status: 403 });
+      }
+    }
+
     const redirectTo =
       role === "ADMIN" || role === "SUPER_ADMIN"
         ? "/admin"

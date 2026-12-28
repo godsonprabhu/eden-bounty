@@ -44,7 +44,7 @@ export async function POST(request: Request) {
   if (auth.error) return auth.error;
 
   const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
-  if (!checkPublicRateLimit(`comm:conv:${auth.user.id}:${ip}`)) {
+  if (!await checkPublicRateLimit(`comm:conv:${auth.user.id}:${ip}`, "chat-conversation")) {
     return NextResponse.json(
       { detail: "Rate limit exceeded. Please wait before starting another conversation." },
       { status: 429, headers: { "Retry-After": "60" } }

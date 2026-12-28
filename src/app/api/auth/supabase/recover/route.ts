@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { SITE_URL } from "@/config/site-url";
 
 export async function POST(request: Request) {
   if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH !== "true") {
@@ -17,9 +18,8 @@ export async function POST(request: Request) {
     }
 
     const supabase = await createSupabaseServerClient();
-    const origin = new URL(request.url).origin;
     await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${origin}/reset-password`,
+      redirectTo: `${SITE_URL}/reset-password`,
     });
 
     // Generic response to prevent account enumeration

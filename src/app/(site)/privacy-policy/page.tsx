@@ -7,7 +7,7 @@ import { createPageMetadata, webPageStructuredData } from "@/lib/seo";
 const seo = {
   title: "Privacy Policy",
   description:
-    "How EDEN BOUNTY Sdn. Bhd. collects, processes, stores, and protects personal data across its website, commercial enquiries, customer portal, investor portal, and Google OAuth sign-in under Malaysian PDPA 2010 principles.",
+    "How EDEN BOUNTY Sdn. Bhd. collects, processes, stores, and protects personal data across its website, commercial enquiries, customer portal, and investor portal under Malaysian PDPA 2010 principles.",
   path: "/privacy-policy",
 };
 
@@ -63,27 +63,6 @@ const sections: LegalSection[] = [
     ),
   },
   {
-    id: "google-oauth",
-    title: "Google OAuth 2.0 Sign-In Data",
-    body: (
-      <>
-        <p>
-          When you choose to sign in using Google OAuth 2.0, we request only the standard OpenID Connect scopes{" "}
-          <code className="font-mono text-xs text-ink">openid</code>,{" "}
-          <code className="font-mono text-xs text-ink">email</code>, and{" "}
-          <code className="font-mono text-xs text-ink">profile</code>. From Google&apos;s verified ID token, we process
-          your verified email address, Google account subject identifier (<code className="font-mono text-xs text-ink">sub</code>),
-          and display name solely to authenticate you and associate your login with your authorized Eden Bounty account.
-        </p>
-        <p>
-          For the Investor Portal, Google OAuth sign-in is restricted to existing, active, verified, and administratively
-          approved investor accounts. We do not access your Gmail messages, contacts, calendar, or Google Drive files,
-          and we do not use Google user data for advertising or third-party data brokering.
-        </p>
-      </>
-    ),
-  },
-  {
     id: "security-logs",
     title: "IP Addresses, Security Logs & Audit History",
     body: (
@@ -100,7 +79,7 @@ const sections: LegalSection[] = [
     title: "Cookies & Browser Storage",
     body: (
       <p>
-        We use strictly necessary HTTP-only session and OAuth security cookies together with minimal functional browser
+        We use strictly necessary HTTP-only session security cookies together with minimal functional browser
         storage. Full details of every cookie and storage key are set out in our{" "}
         <Link href="/cookie-policy" className="text-brand underline underline-offset-4">
           Cookie Policy
@@ -123,7 +102,6 @@ const sections: LegalSection[] = [
           <li><strong>Render</strong> — Backend API application hosting.</li>
           <li><strong>Supabase</strong> — Managed PostgreSQL database hosting.</li>
           <li><strong>Resend</strong> — Transactional email and OTP/notification delivery.</li>
-          <li><strong>Google</strong> — OAuth 2.0 / OpenID Connect identity authentication when initiated by you.</li>
         </ul>
       </>
     ),
