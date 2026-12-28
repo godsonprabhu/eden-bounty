@@ -20,7 +20,7 @@ const env = {
 const server = spawn(
   "npm",
   ["run", "dev", "--", "--webpack", "--hostname", host, "--port", String(port)],
-  { env, stdio: ["ignore", "pipe", "pipe"] }
+  { env, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" }
 );
 let serverOutput = "";
 server.stdout.on("data", (chunk) => { serverOutput += chunk.toString(); });
@@ -41,11 +41,14 @@ try {
     await delay(1000);
   }
   if (!ready) throw new Error("Next.js server did not become ready.\n" + serverOutput);
+  console.log("PASS: isolated Next.js server is ready.");
 
   browser = await chromium.launch({ headless: true, channel: "chrome" });
 
   async function verifyDeferredUntilClick(path, expectedRequestPart, routePattern) {
     const page = await browser.newPage();
+    page.setDefaultTimeout(15000);
+    page.setDefaultNavigationTimeout(20000);
     const authRequests = [];
     page.on("request", (request) => {
       if (request.url().includes("/auth/v1/verify") || request.url().includes("/auth/v1/token?grant_type=pkce")) {
@@ -88,6 +91,7 @@ try {
     await page.close();
   }
 
+  console.log("Testing token_hash recovery flow...");
   await verifyDeferredUntilClick(
     "/reset-password?token_hash=ci-dummy-recovery-token&type=recovery",
     "/auth/v1/verify",
@@ -95,6 +99,7 @@ try {
   );
   console.log("PASS: token_hash recovery OTP is not consumed by initial page load or refresh; explicit click triggers verification.");
 
+  console.log("Testing PKCE recovery flow...");
   await verifyDeferredUntilClick(
     "/reset-password?code=ci-dummy-pkce-code",
     "/auth/v1/token?grant_type=pkce",
@@ -106,5 +111,13 @@ try {
   process.exitCode = 1;
 } finally {
   if (browser) await browser.close();
-  server.kill("SIGTERM");
+  if (server.pid && process.platform !== "win32") {
+    try {
+      process.kill(-server.pid, "SIGTERM");
+    } catch {
+      server.kill("SIGTERM");
+    }
+  } else {
+    server.kill("SIGTERM");
+  }
 }
