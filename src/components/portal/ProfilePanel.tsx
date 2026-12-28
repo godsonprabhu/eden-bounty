@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { PORTAL_AREAS, usePortalAuth } from "@/context/PortalAuthContext";
 import { api } from "@/lib/api";
 import { useToast } from "@/hooks/useToast";
@@ -8,6 +8,12 @@ import { Button, DefinitionList, errorText, Field, FormError, fmtDateTime, PageH
 
 /** Profile, contact details, password change and sign-out. Shared by the customer and investor portals. */
 export function ProfilePanel() {
+  const { user } = usePortalAuth();
+  if (!user) return null;
+  return <ProfilePanelContent key={user.id} />;
+}
+
+function ProfilePanelContent() {
   const { area, user, csrfToken, refresh, logout } = usePortalAuth();
   const { toast } = useToast();
   const base = PORTAL_AREAS[area].api;
@@ -18,11 +24,6 @@ export function ProfilePanel() {
     contact_number: user?.contact_number ?? "",
     country: user?.country ?? "",
   });
-  useEffect(() => {
-    if (!user) return;
-    setContact({ full_name: user.full_name ?? "", company_name: user.company_name ?? "", contact_number: user.contact_number ?? "", country: user.country ?? "" });
-  }, [user?.id, user?.full_name, user?.company_name, user?.contact_number, user?.country]);
-
   const [savingContact, setSavingContact] = useState(false);
   const [contactError, setContactError] = useState<string | null>(null);
 
