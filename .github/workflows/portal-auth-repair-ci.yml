@@ -211,11 +211,15 @@ jobs:
           NEXT_PUBLIC_USE_SUPABASE_AUTH: "true"
           NEXT_PUBLIC_SITE_URL: https://www.edenbounty.org
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.STAGING_SUPABASE_SERVICE_ROLE_KEY }}
+          RESEND_API_KEY: ci-resend-mock-key
+          RESEND_API_URL: http://127.0.0.1:4010/emails
         run: |
+          node -e 'const http=require("node:http");const s=http.createServer((q,r)=>{let b="";q.on("data",x=>b+=x);q.on("end",()=>{try{const m=JSON.parse(b);if(q.method!=="POST"||q.url!=="/emails"||q.headers.authorization!=="Bearer ci-resend-mock-key"||!m.from||!m.to?.length||!m.subject||!m.html||!m.text)throw Error();r.writeHead(200,{"content-type":"application/json"});r.end(JSON.stringify({id:"ci-resend-accepted"}))}catch{r.writeHead(422);r.end("{}")}})});s.listen(4010,"127.0.0.1")' > /tmp/ci-resend.log 2>&1 &
+          RESEND_MOCK_PID=$!
           npm run start -- --hostname 127.0.0.1 --port 3000 > /tmp/eden-next.log 2>&1 &
           SERVER_PID=$!
           cleanup() {
-            kill "$SERVER_PID" 2>/dev/null || true
+            kill "$SERVER_PID" "$RESEND_MOCK_PID" 2>/dev/null || true
           }
           trap cleanup EXIT
           for i in $(seq 1 60); do
