@@ -39,7 +39,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   }
 
   const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
-  if (!checkPublicRateLimit(`comm:msg:${user.id}:${ip}`)) {
+  if (!await checkPublicRateLimit(`comm:msg:${user.id}:${ip}`, "chat-message")) {
     return NextResponse.json(
       { detail: "Rate limit exceeded. Please slow down." },
       { status: 429, headers: { "Retry-After": "60" } }
