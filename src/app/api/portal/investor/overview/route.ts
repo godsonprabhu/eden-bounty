@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { requirePortalUser } from "../../../../../lib/portal-auth";
 import { getInvestorOverview } from "./queries";
 
-// Rows are normalized from the Supabase response at this route boundary.\n// eslint-disable-next-line @typescript-eslint/no-explicit-any\ntype Row = Record<string, any>;
+// Rows are normalized from the Supabase response at this route boundary.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Row = Record<string, any>;
 const money = (n: number) => (Number.isFinite(n) ? n : 0).toFixed(2);
 const amount = (v: unknown) => {
   const n = Number(v ?? 0);
