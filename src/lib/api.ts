@@ -147,10 +147,13 @@ export async function api<T>(path: string, options: ApiOptions = {}): Promise<T>
   }
 
   if (res.status === 401 && typeof window !== "undefined") {
-    const area = path.startsWith("/admin") ? "admin" : path.startsWith("/investor") ? "investor" : "customer";
-    if (area === "admin") {
-      window.dispatchEvent(new CustomEvent("eb:session-expired", { detail: { reason: detail, status: 401 } }));
-    } else {
+    // Only the session identity endpoint can establish that the portal session
+    // itself is invalid. A data endpoint may return 401 because it is still
+    // backed by a legacy API/session contract; do not turn that into a global
+    // logout/redirect loop. Its caller should display the request error.
+    const isSessionCheck = path === "/customer/me" || path === "/investor/me";
+    if (isSessionCheck) {
+      const area = path.startsWith("/investor") ? "investor" : "customer";
       window.dispatchEvent(new CustomEvent("eb:portal-unauthorized", { detail: { area } }));
     }
   }
