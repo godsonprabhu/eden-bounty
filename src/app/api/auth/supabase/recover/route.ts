@@ -31,7 +31,7 @@ export async function POST(request: Request) {
     // Generic response to prevent account enumeration
     return NextResponse.json({
       success: true,
-      message: "If an account exists for this email, a password reset link has been sent.",
+      message: "If an account exists for this email, password recovery instructions will be sent if delivery is available.",
     });
   } catch {
     return NextResponse.json({ error: "Password recovery request failed." }, { status: 500 });
