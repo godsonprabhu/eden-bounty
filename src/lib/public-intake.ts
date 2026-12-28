@@ -91,19 +91,29 @@ export function isAllowedPublicIntakeOrigin(headers: Headers): boolean {
  */
 export async function checkPublicRateLimit(ip: string, scope: "contact" | "rfq" | "chat-message" | "chat-conversation"): Promise<boolean> {
   if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true") {
-    const clientKey = crypto.createHash("sha256").update(ip.trim()).digest("hex");
-    const admin = createSupabaseAdminClient();
-    const { data, error } = await admin.rpc("consume_public_intake_rate_limit", {
-      p_scope: scope,
-      p_client_key: clientKey,
-      p_limit: maxRequestsPerWindow,
-      p_window_seconds: rateWindowSeconds,
-    });
-    if (error || typeof data !== "boolean") {
-      console.error("Shared public intake rate limiter unavailable", error?.code ?? "invalid_response");
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (!serviceKey) {
+      console.error("Shared public intake rate limiter unavailable: service key is not configured");
       return false;
     }
-    return data;
+    const clientKey = crypto.createHmac("sha256", serviceKey).update(ip.trim()).digest("hex");
+    try {
+      const admin = createSupabaseAdminClient();
+      const { data, error } = await admin.rpc("consume_public_intake_rate_limit", {
+        p_scope: scope,
+        p_client_key: clientKey,
+        p_limit: maxRequestsPerWindow,
+        p_window_seconds: rateWindowSeconds,
+      });
+      if (error || typeof data !== "boolean") {
+        console.error("Shared public intake rate limiter unavailable", error?.code ?? "invalid_response");
+        return false;
+      }
+      return data;
+    } catch {
+      console.error("Shared public intake rate limiter unavailable: Supabase client initialization failed");
+      return false;
+    }
   }
 
   const now = Date.now();
