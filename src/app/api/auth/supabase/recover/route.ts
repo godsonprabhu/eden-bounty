@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { sendAuthEmail } from "@/lib/server/resend-auth-email";
 import { SITE_URL } from "@/config/site-url";
 
 export async function POST(request: Request) {
@@ -17,10 +18,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Valid email is required." }, { status: 400 });
     }
 
-    const supabase = await createSupabaseServerClient();
-    await supabase.auth.resetPasswordForEmail(email, {
+    const admin = createSupabaseAdminClient();
+    const { data, error } = await admin.auth.admin.generateLink("recovery" as never, email, {
       redirectTo: `${SITE_URL}/reset-password`,
-    });
+    } as never);
+    if (!error && data?.properties?.action_link) {
+      await sendAuthEmail({ to: email, link: data.properties.action_link, kind: "recovery" });
+    }
 
     // Generic response to prevent account enumeration
     return NextResponse.json({
