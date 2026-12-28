@@ -204,7 +204,7 @@ jobs:
           const adminEmail = `ci-superadmin-${suffix}@example.invalid`;
           const customerEmail = `ci-customer-${suffix}@example.invalid`;
           const password = `Staging-API-${crypto.randomUUID()}-Aa9!`;
-          let adminId, customerId, cookie = "";
+          let adminId, customerId, investorId, cookie = "";
           async function supa(path, method = "GET", body, key = service) {
             const r = await fetch(url + path, {
               method, headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
@@ -287,6 +287,45 @@ jobs:
             });
             if (duplicate.status !== 409) throw new Error(`Duplicate email was not rejected (HTTP ${duplicate.status})`);
             console.log("PASS: Next.js admin API rejects duplicate account email");
+
+            // Exercise investor archive/restore through the actual Next.js routes.
+            const investorEmail = `ci-investor-${suffix}@example.invalid`;
+            const investor = await app("/api/admin/portal-users", "POST", {
+              role: "INVESTOR", email: investorEmail, full_name: "Staging API Investor",
+              company_name: "CI Verification", contact_number: "", country: "India",
+            });
+            if (investor.status !== 201 || !investor.data.id) {
+              throw new Error(`Admin investor provisioning API failed (HTTP ${investor.status})`);
+            }
+            investorId = investor.data.id;
+            const investorProfilePath = `/rest/v1/portal_users?id=eq.${investorId}&select=id,role,is_active,archived_at`;
+            const investorArchive = await app(`/api/admin/portal-users/${investorId}/archive`, "POST");
+            if (investorArchive.status !== 200 || !investorArchive.data.success) {
+              throw new Error(`Investor archive API failed (HTTP ${investorArchive.status})`);
+            }
+            const archivedProfiles = await supa(investorProfilePath);
+            const archivedAuthResult = await supa(`/auth/v1/admin/users/${investorId}`);
+            const archivedAuth = archivedAuthResult.user ?? archivedAuthResult;
+            if (archivedProfiles.length !== 1 || archivedProfiles[0].is_active !== false ||
+                !archivedProfiles[0].archived_at || !archivedAuth.banned_until ||
+                Date.parse(archivedAuth.banned_until) <= Date.now()) {
+              throw new Error("Investor archive did not synchronously deactivate the profile and ban Supabase Auth");
+            }
+            console.log("PASS: investor archive deactivates profile and bans Supabase Auth");
+
+            const investorRestore = await app(`/api/admin/portal-users/${investorId}/restore`, "POST");
+            if (investorRestore.status !== 200 || !investorRestore.data.success) {
+              throw new Error(`Investor restore API failed (HTTP ${investorRestore.status})`);
+            }
+            const restoredProfiles = await supa(investorProfilePath);
+            const restoredAuthResult = await supa(`/auth/v1/admin/users/${investorId}`);
+            const restoredAuth = restoredAuthResult.user ?? restoredAuthResult;
+            const stillBanned = restoredAuth.banned_until && Date.parse(restoredAuth.banned_until) > Date.now();
+            if (restoredProfiles.length !== 1 || restoredProfiles[0].is_active !== true ||
+                restoredProfiles[0].archived_at !== null || stillBanned) {
+              throw new Error("Investor restore did not restore profile state and remove the Auth ban");
+            }
+            console.log("PASS: investor restore reactivates profile and removes Supabase Auth ban");
 
             // Foreign browser origins must be rejected before either public route touches storage.
             for (const route of ["/api/public/contact", "/api/public/rfq/enquire"]) {
@@ -397,6 +436,11 @@ jobs:
               throw error;
             }
           } finally {
+            if (investorId) {
+              await supa(`/rest/v1/portal_users?id=eq.${investorId}`, "DELETE");
+              await supa(`/auth/v1/admin/users/${investorId}`, "DELETE");
+              console.log("PASS: temporary investor identity and profile cleaned up");
+            }
             if (customerId) {
               await supa(`/rest/v1/portal_users?id=eq.${customerId}`, "DELETE");
               await supa(`/auth/v1/admin/users/${customerId}`, "DELETE");
