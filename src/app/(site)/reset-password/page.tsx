@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { ArrowRight, Eye, EyeOff, Loader2, Lock } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { api } from "@/lib/api";
 import { AuthAlert, AuthCard, authButtonCls, authInputCls, authLabelCls } from "@/components/site/AuthCard";
 
@@ -44,6 +45,21 @@ export default function ResetPasswordPage() {
   const handledRef = useRef(false);
   const legacyTokenRef = useRef<string | null>(null);
   const pendingVerificationRef = useRef<RecoveryVerification | null>(null);
+  // Recovery OTPs must use an isolated in-memory auth client. Reusing the normal
+  // browser client can attach an unrelated existing session to the reset flow.
+  const recoveryClientRef = useRef<SupabaseClient | null>(null);
+
+  function getRecoveryClient() {
+    if (!recoveryClientRef.current) {
+      const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+      if (!url || !key) throw new Error("Supabase browser configuration is missing.");
+      recoveryClientRef.current = createClient(url, key, {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      });
+    }
+    return recoveryClientRef.current;
+  }
 
   useEffect(() => {
     if (handledRef.current) return;
@@ -149,7 +165,7 @@ export default function ResetPasswordPage() {
         window.history.replaceState(null, "", window.location.pathname);
       }
 
-      const supabase = createSupabaseBrowserClient();
+      const supabase = pending.kind === "otp" ? getRecoveryClient() : createSupabaseBrowserClient();
       if (pending.kind === "pkce") {
         const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(pending.code);
         if (exchangeError) throw exchangeError;
@@ -191,13 +207,14 @@ export default function ResetPasswordPage() {
         return;
       }
 
-      const supabase = createSupabaseBrowserClient();
+      const supabase = recoveryClientRef.current ?? createSupabaseBrowserClient();
       const { error: updateError } = await supabase.auth.updateUser({ password });
       if (updateError) {
         setError(updateError.message || "Unable to update password.");
         return;
       }
       await supabase.auth.signOut();
+      recoveryClientRef.current = null;
       setState({ kind: "done" });
     } catch {
       setError("Unable to update password. Please request a new link.");
