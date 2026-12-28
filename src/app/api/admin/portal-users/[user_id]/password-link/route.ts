@@ -58,3 +58,4 @@ export async function POST(_request: Request, context: { params: Promise<{ user_
     expires_at: null,
     link: null,
   }, { headers: { "Cache-Control": "no-store, private" } });
+}
