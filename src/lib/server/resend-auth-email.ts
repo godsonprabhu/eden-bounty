@@ -1,6 +1,6 @@
 import "server-only";
 
-const RESEND_ENDPOINT = "https://api.resend.com/emails";
+const RESEND_ENDPOINT = process.env.RESEND_API_URL?.trim() || "https://api.resend.com/emails";
 
 type AuthEmailKind = "invite" | "recovery" | "admin-created";
 
