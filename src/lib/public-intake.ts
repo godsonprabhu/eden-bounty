@@ -43,10 +43,26 @@ export function isAllowedPublicIntakeOrigin(headers: Headers): boolean {
   const normalized = normalizeOrigin(candidate);
   if (!normalized) return false;
 
+  const parseConfiguredOrigins = (raw: string | undefined): string[] => {
+    if (!raw?.trim()) return [];
+    const value = raw.trim();
+    // Backend/E2E configuration supports both JSON arrays and comma-separated origins.
+    if (value.startsWith("[")) {
+      try {
+        const parsed: unknown = JSON.parse(value);
+        return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
+      } catch {
+        return [];
+      }
+    }
+    return value.split(",");
+  };
+
   const configured = [
     SITE_URL,
-    ...(process.env.ALLOWED_ORIGINS || "").split(","),
-    ...(process.env.CORS_ORIGINS || "").split(","),
+    process.env.PUBLIC_SITE_URL || "",
+    ...parseConfiguredOrigins(process.env.ALLOWED_ORIGINS),
+    ...parseConfiguredOrigins(process.env.CORS_ORIGINS),
     ...(process.env.PREVIEW_ORIGIN ? [process.env.PREVIEW_ORIGIN] : []),
   ];
   const allowed = new Set(configured.map((value) => normalizeOrigin(value.trim())).filter(Boolean));
