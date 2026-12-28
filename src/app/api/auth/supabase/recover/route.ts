@@ -19,9 +19,11 @@ export async function POST(request: Request) {
     }
 
     const admin = createSupabaseAdminClient();
-    const { data, error } = await admin.auth.admin.generateLink("recovery" as never, email, {
-      redirectTo: `${SITE_URL}/reset-password`,
-    } as never);
+    const { data, error } = await admin.auth.admin.generateLink({
+      type: "recovery",
+      email,
+      options: { redirectTo: `${SITE_URL}/reset-password` },
+    });
     if (!error && data?.properties?.action_link) {
       await sendAuthEmail({ to: email, link: data.properties.action_link, kind: "recovery" });
     }
