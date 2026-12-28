@@ -53,6 +53,8 @@ export async function POST(_request: Request, context: { params: Promise<{ user_
 
   return NextResponse.json({
     purpose: purpose === "invite" ? "INVITE" : "RESET",
-    delivery: "RESEND",
-    delivery_status: "ACCEPTED",
+    delivery: "EMAIL",
+    delivery_status: "SENT",
+    expires_at: null,
+    link: null,
   }, { headers: { "Cache-Control": "no-store, private" } });
