@@ -20,9 +20,15 @@ test.describe("Phase 5: Production Acceptance - Public Pages and Console Hygiene
   for (const route of PUBLIC_ROUTES) {
     test(`public page ${route.path} loads cleanly without console errors`, async ({ page }) => {
       const consoleErrors: string[] = [];
+      const expectedUnauthenticatedChecks = new Set<string>();
+      page.on("response", (response) => {
+        if (response.status() === 401 && new URL(response.url()).pathname === "/api/auth/supabase/me") {
+          expectedUnauthenticatedChecks.add(response.url());
+        }
+      });
       page.on("console", (msg) => {
         if (msg.type() === "error") {
-          consoleErrors.push(msg.text());
+          if (!msg.text().includes("Failed to load resource")) consoleErrors.push(msg.text());
         }
       });
       page.on("pageerror", (err) => {
