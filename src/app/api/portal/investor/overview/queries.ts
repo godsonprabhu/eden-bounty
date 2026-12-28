@@ -6,7 +6,7 @@ type SupabaseClientLike = any;
 export async function getInvestorOverview(supabase: SupabaseClientLike, profileId: string) {
   const [investments, dividends, documents, kitDocuments, updates, profile] = await Promise.all([
     supabase.from("investments")
-      .select("id, reference_number, division_id, amount, currency, invested_on, status, summary, created_at, updated_at, division:divisions(id,code,name,description)")
+      .select("id, reference_number, division_id, amount, currency, invested_on, status, summary, created_at, updated_at, division:divisions(id,code,name)")
       .eq("investor_id", profileId).order("invested_on", { ascending: false }),
     supabase.from("investor_dividends")
       .select("id, financial_year, period, dividend_rate, gross_amount, net_amount, currency, status, payment_date, declaration_date, created_at, description, payout_policy, is_published")
