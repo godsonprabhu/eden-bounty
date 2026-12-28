@@ -103,7 +103,7 @@ function ForgotPasswordForm() {
     setBusy(true);
     try {
       if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true") {
-        const res = await api<{ success: boolean; message: string }>("/auth/supabase/recover", {
+        const res = await api<{ success: boolean; message: string }>("/api/auth/supabase/recover", {
           method: "POST",
           body: { email: cleanEmail },
         });
@@ -138,7 +138,7 @@ function ForgotPasswordForm() {
     setBusy(true);
     try {
       if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true") {
-        const res = await api<{ success: boolean; message: string }>("/auth/supabase/recover", {
+        const res = await api<{ success: boolean; message: string }>("/api/auth/supabase/recover", {
           method: "POST",
           body: { email: email.trim().toLowerCase() },
         });
