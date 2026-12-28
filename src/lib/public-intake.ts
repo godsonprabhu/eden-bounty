@@ -83,7 +83,7 @@ export function isAllowedPublicIntakeOrigin(headers: Headers): boolean {
 }
 
 /**
- * Production Supabase deployments use a Postgres-backed atomic fixed-window
+ * Production Supabase deployments use a Postgres-backed atomic rolling-window
  * counter shared by every Vercel instance. Legacy/non-Supabase deployments keep
  * the in-process fallback because their persistence path is the legacy backend.
  * A database failure fails closed in Supabase mode rather than silently
