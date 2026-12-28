@@ -158,3 +158,13 @@ ALTER POLICY portal_users_update ON public.portal_users
     (((SELECT auth.uid()) = id) AND is_active = true AND archived_at IS NULL)
     OR (SELECT public.is_admin())
   );
+
+-- Retire the legacy investor-status RPC from browser roles. Current website RLS
+-- policies use is_active_portal_user(); no current website policy references this helper.
+DO $$
+BEGIN
+  IF to_regprocedure('public.is_active_investor()') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.is_active_investor() FROM PUBLIC, anon, authenticated';
+  END IF;
+END;
+$$;
