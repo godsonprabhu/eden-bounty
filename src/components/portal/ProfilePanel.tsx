@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { PORTAL_AREAS, usePortalAuth } from "@/context/PortalAuthContext";
 import { api } from "@/lib/api";
 import { useToast } from "@/hooks/useToast";
@@ -18,6 +18,11 @@ export function ProfilePanel() {
     contact_number: user?.contact_number ?? "",
     country: user?.country ?? "",
   });
+  useEffect(() => {
+    if (!user) return;
+    setContact({ full_name: user.full_name ?? "", company_name: user.company_name ?? "", contact_number: user.contact_number ?? "", country: user.country ?? "" });
+  }, [user?.id, user?.full_name, user?.company_name, user?.contact_number, user?.country]);
+
   const [savingContact, setSavingContact] = useState(false);
   const [contactError, setContactError] = useState<string | null>(null);
 
