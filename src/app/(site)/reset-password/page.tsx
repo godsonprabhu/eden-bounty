@@ -13,8 +13,13 @@ declare global {
   }
 }
 
+type RecoveryVerification =
+  | { kind: "otp"; tokenHash: string; type: "recovery" | "invite" }
+  | { kind: "pkce"; code: string };
+
 type State =
   | { kind: "checking" }
+  | { kind: "confirm" }
   | { kind: "invalid"; message: string }
   | { kind: "ready" }
   | { kind: "done" };
@@ -38,6 +43,7 @@ export default function ResetPasswordPage() {
   const [error, setError] = useState<string | null>(null);
   const handledRef = useRef(false);
   const legacyTokenRef = useRef<string | null>(null);
+  const pendingVerificationRef = useRef<RecoveryVerification | null>(null);
 
   useEffect(() => {
     if (handledRef.current) return;
@@ -52,26 +58,52 @@ export default function ResetPasswordPage() {
     const type = search.get("type") || hash.get("type");
     const accessToken = hash.get("access_token");
     const refreshToken = hash.get("refresh_token");
-    // The route layout captures fragment tokens before hydration and removes them from
-    // browser history/referrer exposure. Consume the in-memory value exactly once.
+    // The route layout captures legacy fragment tokens before hydration.
     const legacyToken = window.__ebLinkToken ?? hash.get("token");
     if (window.__ebLinkToken) delete window.__ebLinkToken;
 
-    if (window.location.search || window.location.hash) {
-      window.history.replaceState(null, "", window.location.pathname);
-    }
+    const clearLinkFromAddressBar = () => {
+      if (window.location.search || window.location.hash) {
+        window.history.replaceState(null, "", window.location.pathname);
+      }
+    };
 
-    (async () => {
-      if (errCode || errDesc) {
+    if (errCode || errDesc) {
+      clearLinkFromAddressBar();
+      queueMicrotask(() =>
         setState({
           kind: "invalid",
           message: errCode === "otp_expired" ? "This reset link has expired. Please request a new one." : INVALID,
-        });
+        })
+      );
+      return;
+    }
+
+    // Do not exchange one-time recovery material during page load. Email security
+    // scanners commonly fetch and execute the landing page; require a deliberate
+    // user click before consuming either a token_hash OTP or a PKCE authorization code.
+    if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true") {
+      if (code) {
+        pendingVerificationRef.current = { kind: "pkce", code };
+        queueMicrotask(() => setState({ kind: "confirm" }));
         return;
       }
+      if (tokenHash && (type === "recovery" || type === "invite")) {
+        pendingVerificationRef.current = {
+          kind: "otp",
+          tokenHash,
+          type,
+        };
+        queueMicrotask(() => setState({ kind: "confirm" }));
+        return;
+      }
+    }
+
+    clearLinkFromAddressBar();
+
+    (async () => {
       try {
         // The disposable browser suite exercises the retained FastAPI legacy mode.
-        // Production Supabase mode continues to use Supabase OTP/PKCE verification below.
         if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH !== "true") {
           if (!legacyToken) {
             setState({ kind: "invalid", message: INVALID });
@@ -84,24 +116,12 @@ export default function ResetPasswordPage() {
         }
 
         const supabase = createSupabaseBrowserClient();
-        if (code) {
-          const { error: exErr } = await supabase.auth.exchangeCodeForSession(code);
-          if (exErr) throw exErr;
-          setState({ kind: "ready" });
-          return;
-        }
-        if (tokenHash && (type === "recovery" || type === "invite")) {
-          const { error: vErr } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type });
-          if (vErr) throw vErr;
-          setState({ kind: "ready" });
-          return;
-        }
         if (accessToken && refreshToken) {
-          const { error: sErr } = await supabase.auth.setSession({
+          const { error: sessionError } = await supabase.auth.setSession({
             access_token: accessToken,
             refresh_token: refreshToken,
           });
-          if (sErr) throw sErr;
+          if (sessionError) throw sessionError;
           setState({ kind: "ready" });
           return;
         }
@@ -112,6 +132,43 @@ export default function ResetPasswordPage() {
       }
     })();
   }, []);
+
+  async function onConfirmLink() {
+    if (state.kind !== "confirm" || busy) return;
+    const pending = pendingVerificationRef.current;
+    if (!pending) {
+      setState({ kind: "invalid", message: INVALID });
+      return;
+    }
+
+    setBusy(true);
+    try {
+      // Remove the one-time credential from browser history only after the user
+      // explicitly chooses to continue. Keeping it until then also makes refresh safe.
+      if (window.location.search || window.location.hash) {
+        window.history.replaceState(null, "", window.location.pathname);
+      }
+
+      const supabase = createSupabaseBrowserClient();
+      if (pending.kind === "pkce") {
+        const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(pending.code);
+        if (exchangeError) throw exchangeError;
+      } else {
+        const { error: verifyError } = await supabase.auth.verifyOtp({
+          token_hash: pending.tokenHash,
+          type: pending.type,
+        });
+        if (verifyError) throw verifyError;
+      }
+      pendingVerificationRef.current = null;
+      setState({ kind: "ready" });
+    } catch {
+      pendingVerificationRef.current = null;
+      setState({ kind: "invalid", message: INVALID });
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const policyOk = POLICY.every((r) => r.test(password));
   const canSubmit = state.kind === "ready" && policyOk && password === confirm && !busy;
@@ -135,9 +192,9 @@ export default function ResetPasswordPage() {
       }
 
       const supabase = createSupabaseBrowserClient();
-      const { error: uErr } = await supabase.auth.updateUser({ password });
-      if (uErr) {
-        setError(uErr.message || "Unable to update password.");
+      const { error: updateError } = await supabase.auth.updateUser({ password });
+      if (updateError) {
+        setError(updateError.message || "Unable to update password.");
         return;
       }
       await supabase.auth.signOut();
@@ -157,7 +214,19 @@ export default function ResetPasswordPage() {
     >
       {state.kind === "checking" && (
         <div className="flex items-center gap-2 text-sm text-[var(--fg-muted)] py-4">
-          <Loader2 className="w-4 h-4 animate-spin" /> Verifying secure account link…
+          <Loader2 className="w-4 h-4 animate-spin" /> Checking secure account link…
+        </div>
+      )}
+
+      {state.kind === "confirm" && (
+        <div className="space-y-4">
+          <p className="text-sm text-[var(--fg-muted)]">
+            Your secure password link is ready. Continue to verify it and open the password form.
+          </p>
+          <button type="button" onClick={onConfirmLink} disabled={busy} className={authButtonCls}>
+            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />}
+            Continue to password reset
+          </button>
         </div>
       )}
 
@@ -229,7 +298,11 @@ export default function ResetPasswordPage() {
 
       {state.kind === "done" && (
         <div className="space-y-4">
-          <AuthAlert tone="ok">{process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true" ? "Your password has been updated. You can now sign in." : "Your password has been saved. Any other signed-in sessions were signed out."}</AuthAlert>
+          <AuthAlert tone="ok">
+            {process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true"
+              ? "Your password has been updated. You can now sign in."
+              : "Your password has been saved. Any other signed-in sessions were signed out."}
+          </AuthAlert>
           <Link href="/login" className={authButtonCls}>
             Continue to sign in <ArrowRight className="w-4 h-4" />
           </Link>
