@@ -451,14 +451,14 @@ export function InvestorOverviewView({
 
   useEffect(() => {
     let active = true;
-    Promise.all([
-      api<InvestorOverview>(`/investor/dashboard?currency=${currency}&range=${rangeKey}`),
-      api<InvestorExpectation[]>("/investor/expectations"),
-    ])
-      .then(([ov, exps]) => {
+    // The overview and expectations endpoints are independent resources.
+    // Do not let an expectations failure prevent the financial dashboard from
+    // rendering after its own request has succeeded.
+    api<InvestorOverview>(`/investor/dashboard?currency=${currency}&range=${rangeKey}`)
+      .then((ov) => {
         if (!active) return;
         setOverview(ov);
-        setExpectations(exps);
+        setError(null);
       })
       .catch((err) => {
         if (!active) return;
@@ -466,6 +466,16 @@ export function InvestorOverviewView({
       })
       .finally(() => {
         if (active) setLoading(false);
+      });
+
+    api<InvestorExpectation[]>("/investor/expectations")
+      .then((exps) => {
+        if (active) setExpectations(exps);
+      })
+      .catch(() => {
+        // Expectations are supplementary; the overview remains usable when
+        // this separate endpoint is temporarily unavailable.
+        if (active) setExpectations([]);
       });
     return () => {
       active = false;
