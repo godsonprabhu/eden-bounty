@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAdminUser } from "@/lib/admin-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { sendAuthEmail } from "@/lib/server/resend-auth-email";
 
 export async function GET(request: Request) {
   const auth = await requireAdminUser();
@@ -126,7 +127,29 @@ export async function POST(request: Request) {
     return NextResponse.json({ detail: "Failed to create administrator record." }, { status: 500 });
   }
 
-  return NextResponse.json({ data: inserted }, { status: 201 });
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.edenbounty.org";
+  const { data: recovery, error: recoveryError } = await admin.auth.admin.generateLink({
+    type: "recovery",
+    email: normalizedEmail,
+    options: { redirectTo: new URL("/reset-password", siteUrl).toString() },
+  });
+  const delivered = !recoveryError && !!recovery?.properties?.action_link && await sendAuthEmail({
+    to: normalizedEmail,
+    name: `${first_name} ${last_name}`,
+    link: recovery.properties.action_link,
+    kind: "admin-created",
+  });
+
+  if (!delivered) {
+    await admin.from("admin_users").delete().eq("id", created.user.id);
+    await admin.auth.admin.deleteUser(created.user.id).catch(() => {});
+    return NextResponse.json(
+      { detail: "Administrator creation was rolled back because the account email could not be sent. Verify Resend configuration and retry." },
+      { status: 503 },
+    );
+  }
+
+  return NextResponse.json({ data: inserted, email_delivery: "ACCEPTED" }, { status: 201 });
 }
 
 const UpdateAdminSchema = z
