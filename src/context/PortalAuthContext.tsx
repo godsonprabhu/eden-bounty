@@ -36,7 +36,8 @@ export function PortalAuthProvider({ area, children }: { area: PortalArea; child
 
   const refresh = useCallback(async () => {
     try {
-      setUser(await api<PortalMe>(`${config.api}/me`));
+      const response = await api<PortalMe | { user: PortalMe }>(`${config.api}/me`);
+      setUser("user" in response ? response.user : response);
     } catch {
       setUser(null);
     } finally {
@@ -46,8 +47,8 @@ export function PortalAuthProvider({ area, children }: { area: PortalArea; child
 
   useEffect(() => {
     let active = true;
-    api<PortalMe>(`${config.api}/me`)
-      .then((me) => active && setUser(me))
+    api<PortalMe | { user: PortalMe }>(`${config.api}/me`)
+      .then((response) => active && setUser("user" in response ? response.user : response))
       .catch(() => active && setUser(null))
       .finally(() => active && setIsLoading(false));
     return () => {
