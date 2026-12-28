@@ -112,8 +112,9 @@ export default function AdminEnquiriesPage() {
   useEffect(() => {
     let isMounted = true;
 
-    // Await CSRF token hydration from AdminAuthContext before firing POST query
-    if (!csrfToken) {
+    // Legacy FastAPI search uses CSRF. Supabase-backed GET is cookie-authenticated
+    // and intentionally has no CSRF token, so do not block its initial load.
+    if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH !== "true" && !csrfToken) {
       return;
     }
 
