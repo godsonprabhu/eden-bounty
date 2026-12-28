@@ -1,0 +1,87 @@
+name: Temporary Dependency Security Refresh
+
+on:
+  push:
+    branches:
+      - chore/dependency-security-refresh-2026-12
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout isolated dependency branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Upgrade patched Next.js release and regenerate lockfile
+        run: npm install --package-lock-only next@^16.5.3 eslint-config-next@^16.5.3
+
+      - name: Apply compatible transitive security fixes
+        run: npm audit fix --package-lock-only
+        continue-on-error: true
+
+      - name: Commit generated dependency manifests on isolated branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet -- package.json package-lock.json; then
+            git add package.json package-lock.json
+            git commit -m "chore: refresh dependencies for security fixes"
+            git push origin HEAD
+          fi
+
+      - name: Install exact locked dependencies
+        run: npm ci
+
+      - name: Report remaining npm audit findings
+        run: |
+          npm audit --json > /tmp/npm-audit.json || true
+          node <<'NODE'
+          const report = require("/tmp/npm-audit.json");
+          console.log("Audit summary:", JSON.stringify(report.metadata?.vulnerabilities ?? {}, null, 2));
+          for (const [name, item] of Object.entries(report.vulnerabilities ?? {})) {
+            console.log(JSON.stringify({
+              package: name,
+              severity: item.severity,
+              range: item.range,
+              fixAvailable: item.fixAvailable,
+              via: (item.via ?? []).map(v => typeof v === "string" ? v : ({
+                title: v.title, url: v.url, range: v.range
+              }))
+            }));
+          }
+          NODE
+
+      - name: TypeScript validation
+        run: npm run typecheck
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: test-anon-key
+          NEXT_PUBLIC_USE_SUPABASE_AUTH: "true"
+
+      - name: ESLint
+        run: npm run lint
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: test-anon-key
+          NEXT_PUBLIC_USE_SUPABASE_AUTH: "true"
+
+      - name: Production build
+        run: npm run build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: test-anon-key
+          NEXT_PUBLIC_USE_SUPABASE_AUTH: "true"
+          SUPABASE_SERVICE_ROLE_KEY: ci-placeholder-not-a-secret
+          NEXT_PUBLIC_SITE_URL: https://www.edenbounty.org
