@@ -30,12 +30,13 @@ test("investor login lands on Overview as first sidebar item, switches MYR/INR, 
   const currencyGroup = page.getByRole("group", { name: "Reporting currency" });
   // The disposable full-browser suite deliberately runs legacy auth/API mode,
   // while Supabase-specific CI jobs run with NEXT_PUBLIC_USE_SUPABASE_AUTH=true.
-  // Accept the route selected by the configured mode, but always verify INR.
+  // Supabase mode maps the dashboard to /api/portal/investor/overview;
+  // legacy mode uses the full dashboard contract at /api/v1/investor/dashboard.
   const overviewResponse = page.waitForResponse((response) => {
     const url = new URL(response.url());
     const isOverviewRoute =
       url.pathname === "/api/portal/investor/overview" ||
-      url.pathname === "/api/v1/investor/overview";
+      url.pathname === "/api/v1/investor/dashboard";
     return isOverviewRoute && url.searchParams.get("currency") === "INR";
   });
   await currencyGroup.getByRole("button", { name: "INR" }).click();
