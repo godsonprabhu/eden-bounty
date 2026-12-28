@@ -28,7 +28,16 @@ test("investor login lands on Overview as first sidebar item, switches MYR/INR, 
 
   // 3. Reporting currency toggle MYR -> INR updates summary cards and rate banner
   const currencyGroup = page.getByRole("group", { name: "Reporting currency" });
+  const overviewResponse = page.waitForResponse((response) =>
+    response.url().includes("/api/portal/investor/overview") &&
+    response.url().includes("currency=INR"),
+  );
   await currencyGroup.getByRole("button", { name: "INR" }).click();
+  const inrResponse = await overviewResponse;
+  expect(
+    inrResponse.ok(),
+    `INR overview request failed with HTTP ${inrResponse.status()}: ${await inrResponse.text()}`,
+  ).toBeTruthy();
   await expect(page.getByText("Financial Summary (INR)")).toBeVisible();
   await expect(page.getByText(/1 MYR = 19\.2500 INR/)).toBeVisible();
 
