@@ -55,8 +55,33 @@ async def record_audit_log(
 # attempted address itself would put arbitrary attacker-supplied text in the ledger, so it is not.
 UNKNOWN_ACCOUNT_ID = uuid.UUID(int=0)
 
-# Keys that must never appear in an audit payload (security remediation, finding 4).
-_FORBIDDEN_KEYS = {"password", "current_password", "new_password", "password_hash", "token", "token_hash", "csrf_token", "session"}
+# Credential-bearing fields are forbidden anywhere in persisted audit payloads.
+# Normalize key spelling so casing and punctuation cannot bypass the guard.
+_FORBIDDEN_KEYS = {
+    "password", "currentpassword", "newpassword", "passwordhash",
+    "token", "tokenhash", "accesstoken", "refreshtoken", "idtoken",
+    "csrftoken", "resettoken", "recoverytoken", "otp", "otpcode",
+    "authorization", "cookie", "setcookie", "session", "sessionid",
+    "apikey", "service_role_key", "secret", "clientsecret",
+}
+
+
+def _find_forbidden_audit_key(value: Any, path: str = "payload") -> str | None:
+    """Return the path of the first credential-bearing key in nested audit data."""
+    if isinstance(value, dict):
+        for key, nested in value.items():
+            normalized = "".join(char for char in str(key).lower() if char.isalnum())
+            if normalized in _FORBIDDEN_KEYS:
+                return f"{path}.{key}"
+            found = _find_forbidden_audit_key(nested, f"{path}.{key}")
+            if found:
+                return found
+    elif isinstance(value, (list, tuple)):
+        for index, nested in enumerate(value):
+            found = _find_forbidden_audit_key(nested, f"{path}[{index}]")
+            if found:
+                return found
+    return None
 
 
 def record_security_event(
@@ -78,8 +103,9 @@ def record_security_event(
     refused outright rather than silently dropped, so a mistake fails loudly in tests.
     """
     for payload in (old_state, new_state):
-        if payload and (_FORBIDDEN_KEYS & set(payload)):
-            raise ValueError("Audit payloads must not contain passwords, hashes or tokens")
+        forbidden_path = _find_forbidden_audit_key(payload)
+        if forbidden_path:
+            raise ValueError("Audit payloads must not contain credentials or session secrets")
     entry = AuditLog(
         actor_admin_id=actor_admin.id if actor_admin else None,
         actor_email=actor_admin.email if actor_admin else actor_email,
