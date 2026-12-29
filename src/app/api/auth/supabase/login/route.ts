@@ -1,11 +1,14 @@
 import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
+const AUTH_RESPONSE_HEADERS = { "Cache-Control": "no-store, no-cache, must-revalidate, private", Pragma: "no-cache", Expires: "0" };
+const authJson = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: AUTH_RESPONSE_HEADERS });
+
 export async function POST(request: Request) {
   if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH !== "true") {
-    return NextResponse.json(
+    return authJson(
       { error: "Supabase Auth is not enabled in this environment." },
-      { status: 503 }
+      503
     );
   }
 
@@ -15,9 +18,9 @@ export async function POST(request: Request) {
     const password = typeof body?.password === "string" ? body.password : "";
 
     if (!email || !password) {
-      return NextResponse.json(
+      return authJson(
         { error: "Email and password are required." },
-        { status: 400 }
+        400
       );
     }
 
@@ -25,9 +28,9 @@ export async function POST(request: Request) {
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
 
     if (error || !data.user) {
-      return NextResponse.json(
+      return authJson(
         { error: "Invalid email or password." },
-        { status: 401 }
+        401
       );
     }
 
@@ -35,7 +38,7 @@ export async function POST(request: Request) {
     const allowedRoles = ["ADMIN", "SUPER_ADMIN", "CUSTOMER", "INVESTOR"];
     if (!role || !allowedRoles.includes(role)) {
       await supabase.auth.signOut();
-      return NextResponse.json({ error: "This account does not have a valid portal role." }, { status: 403 });
+      return authJson({ error: "This account does not have a valid portal role." }, 403);
     }
 
     if (role === "CUSTOMER" || role === "INVESTOR") {
@@ -46,7 +49,7 @@ export async function POST(request: Request) {
         .maybeSingle();
       if (profileError || !profile || profile.role !== role || !profile.is_active || profile.archived_at) {
         await supabase.auth.signOut();
-        return NextResponse.json({ error: "This portal account is inactive or unavailable." }, { status: 403 });
+        return authJson({ error: "This portal account is inactive or unavailable." }, 403);
       }
     } else {
       const { data: adminProfile, error: adminError } = await supabase
@@ -56,7 +59,7 @@ export async function POST(request: Request) {
         .maybeSingle();
       if (adminError || !adminProfile || !adminProfile.is_active) {
         await supabase.auth.signOut();
-        return NextResponse.json({ error: "This administrator account is inactive or unavailable." }, { status: 403 });
+        return authJson({ error: "This administrator account is inactive or unavailable." }, 403);
       }
     }
 
@@ -67,7 +70,7 @@ export async function POST(request: Request) {
           ? "/investors/portal"
           : "/account";
 
-    return NextResponse.json({
+    return authJson({
       success: true,
       user: {
         id: data.user.id,
@@ -77,9 +80,9 @@ export async function POST(request: Request) {
       redirectTo,
     });
   } catch {
-    return NextResponse.json(
+    return authJson(
       { error: "Authentication request failed." },
-      { status: 500 }
+      500
     );
   }
 }
