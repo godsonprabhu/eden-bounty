@@ -113,6 +113,11 @@ async def login(
     - Secure HttpOnly session cookie creation.
     - Per-session CSRF token generation.
     """
+    # Authentication responses must never be stored by browsers, proxies, or shared caches.
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
+
     t_start = time.perf_counter()
     # 1. Validate request origin if browser supplied Origin/Referer
     validate_request_origin(request)

@@ -19,6 +19,7 @@ const ContactSchema = z.object({
   subject: z.string().trim().min(2).max(255).optional().default("General Contact"),
   message: z.string().trim().min(10).max(5000),
   website_url_hp: z.string().optional(),
+  idempotency_key: z.string().trim().min(16).max(128).optional(),
 });
 
 export async function POST(request: Request) {
@@ -42,6 +43,10 @@ export async function POST(request: Request) {
     }
 
     const d = parsed.data;
+    const idempotencyKey = d.idempotency_key || request.headers.get("Idempotency-Key")?.trim() || undefined;
+    if (idempotencyKey && (idempotencyKey.length < 16 || idempotencyKey.length > 128)) {
+      return NextResponse.json({ detail: "Invalid idempotency key." }, { status: 422 });
+    }
     if (d.website_url_hp) {
       return NextResponse.json({
         success: true,
@@ -61,6 +66,7 @@ export async function POST(request: Request) {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
           ...(request.headers.get("origin") ? { Origin: request.headers.get("origin")! } : {}),
         },
         body: JSON.stringify({
@@ -71,6 +77,7 @@ export async function POST(request: Request) {
           country: d.country || "N/A",
           comments: d.message,
           website_url_hp: d.website_url_hp,
+          ...(idempotencyKey ? { idempotency_key: idempotencyKey } : {}),
         }),
         cache: "no-store",
       });
@@ -79,6 +86,24 @@ export async function POST(request: Request) {
     }
 
     const admin = createSupabaseAdminClient();
+    if (idempotencyKey) {
+      const { data: existing, error: lookupError } = await admin
+        .from("enquiries")
+        .select("reference_number, status")
+        .eq("idempotency_key", idempotencyKey)
+        .maybeSingle();
+      if (lookupError) {
+        return NextResponse.json({ detail: "Unable to verify contact submission status." }, { status: 503 });
+      }
+      if (existing) {
+        return NextResponse.json({ success: true, data: {
+          reference_number: existing.reference_number,
+          status: existing.status,
+          message: `Contact enquiry received. Reference ${existing.reference_number}.`,
+        } }, { status: 200, headers: { "Cache-Control": "no-store" } });
+      }
+    }
+
     const refNum = generateReferenceNumber("EB-CNT");
     const { error } = await admin.from("enquiries").insert({
       id: crypto.randomUUID(),
@@ -96,10 +121,23 @@ export async function POST(request: Request) {
       specifications: d.message,
       status: "NEW",
       source_ip: ip,
-      idempotency_key: crypto.randomUUID(),
+      idempotency_key: idempotencyKey || crypto.randomUUID(),
     });
 
     if (error) {
+      if (idempotencyKey && error.code === "23505") {
+        const { data: existing } = await admin.from("enquiries")
+          .select("reference_number, status")
+          .eq("idempotency_key", idempotencyKey)
+          .maybeSingle();
+        if (existing) {
+          return NextResponse.json({ success: true, data: {
+            reference_number: existing.reference_number,
+            status: existing.status,
+            message: `Contact enquiry received. Reference ${existing.reference_number}.`,
+          } }, { status: 200, headers: { "Cache-Control": "no-store" } });
+        }
+      }
       return NextResponse.json({ detail: "Unable to register contact enquiry." }, { status: 400 });
     }
 

@@ -325,6 +325,13 @@ class ContactEnquiryRequest(BaseModel):
         max_length=255,
         description="Honeypot field for anti-bot filtering",
     )
+    idempotency_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("idempotency_key", "idempotencyKey"),
+        min_length=16,
+        max_length=128,
+        description="Client-generated key for safe retries of contact submissions",
+    )
 
     @field_validator("first_name", "last_name", "company_name", "country", "comments", mode="before")
     @classmethod

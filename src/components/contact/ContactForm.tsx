@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, type FormEvent } from "react";
+import { useState, useEffect, useRef, type FormEvent } from "react";
 import Link from "next/link";
 import {
   CheckCircle2,
@@ -57,6 +57,7 @@ export function ContactForm() {
   const [errorMessage, setErrorMessage] = useState("");
   const [assignedReference, setAssignedReference] = useState<string | null>(null);
   const [copiedRef, setCopiedRef] = useState(false);
+  const idempotencyKeyRef = useRef<string | null>(null);
 
   // Email draft state with clipboard fallback
   const [emailDraftNotice, setEmailDraftNotice] = useState<{
@@ -141,6 +142,8 @@ export function ContactForm() {
     setErrorMessage("");
 
     try {
+      const idempotencyKey = idempotencyKeyRef.current ?? crypto.randomUUID();
+      idempotencyKeyRef.current = idempotencyKey;
       const payload = {
         full_name: [form.firstName.trim(), form.lastName.trim()].filter(Boolean).join(" "),
         business_email: form.email.trim().toLowerCase(),
@@ -149,6 +152,7 @@ export function ContactForm() {
         subject: "General Contact",
         message: form.comments.trim(),
         website_url_hp: form.website || undefined,
+        idempotency_key: idempotencyKey,
       };
 
       const res = await fetch("/api/public/contact", {
@@ -156,6 +160,7 @@ export function ContactForm() {
         headers: {
           "Content-Type": "application/json",
           Accept: "application/json",
+          "Idempotency-Key": idempotencyKey,
         },
         body: JSON.stringify(payload),
       });
@@ -173,6 +178,7 @@ export function ContactForm() {
 
       const assignedRef = data?.data?.reference_number || "EB-CON-RECEIVED";
       setAssignedReference(assignedRef);
+      idempotencyKeyRef.current = null;
       setStatus("sent");
     } catch (err: unknown) {
       setErrorMessage(
@@ -245,6 +251,7 @@ export function ContactForm() {
   }
 
   const handleReset = () => {
+    idempotencyKeyRef.current = null;
     setForm({
       ...EMPTY_FORM,
       firstName: authenticatedCustomer?.fullName.split(" ")[0] || "",

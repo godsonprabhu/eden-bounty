@@ -747,7 +747,40 @@ async def submit_general_contact(
 
     outcome = _PersistenceOutcome()
     try:
-        # 2. Honeypot Anti-Bot Inspection
+        # 2. Validate and reconcile idempotency key from header/body.
+        header_key = request.headers.get("idempotency-key")
+        body_key = payload.idempotency_key
+        if header_key is not None:
+            header_key = header_key.strip()
+            if not header_key or len(header_key) < 16 or len(header_key) > 128:
+                await reservation.release()
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Invalid Idempotency-Key header.",
+                )
+        if header_key and body_key and header_key != body_key:
+            await reservation.release()
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Conflicting idempotency keys provided in header and body.",
+            )
+        idempotency_key = header_key or body_key
+        req_hash = hashlib.sha256(
+            json.dumps(
+                {
+                    "first_name": payload.first_name.strip(),
+                    "last_name": payload.last_name.strip(),
+                    "email": str(payload.email).strip().lower(),
+                    "company_name": payload.company_name.strip(),
+                    "country": payload.country.strip(),
+                    "comments": payload.comments.strip(),
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest()
+
+        # 3. Honeypot Anti-Bot Inspection
         if payload.website_url_hp and payload.website_url_hp.strip():
             await reservation.release()
             fake_ref = generate_contact_reference()
@@ -761,7 +794,30 @@ async def submit_general_contact(
                 ),
             )
 
-        # 3. Verify dedicated General Contact division exists in master records
+        # 4. Return the original result for identical retries; reject changed payloads.
+        if idempotency_key:
+            existing_stmt = select(Enquiry).where(
+                Enquiry.idempotency_key == idempotency_key
+            )
+            existing = (await db.execute(existing_stmt)).scalar_one_or_none()
+            if existing:
+                await reservation.release()
+                if existing.request_payload_hash != req_hash:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="This idempotency key was already used with a different contact payload.",
+                    )
+                return ContactEnquiryEnvelope(
+                    success=True,
+                    data=ContactEnquiryData(
+                        reference_number=existing.reference_number,
+                        status="RECEIVED",
+                        message=f"Your corporate inquiry has been registered. Reference {existing.reference_number}.",
+                        recipient="info@edenbounty.org",
+                    ),
+                )
+
+        # 5. Verify dedicated General Contact division exists in master records
         div_stmt = select(Division).where(Division.id == GENERAL_CONTACT_DIVISION_ID)
         division = (await db.execute(div_stmt)).scalar_one_or_none()
         if not division:
@@ -782,6 +838,8 @@ async def submit_general_contact(
         def build_contact_enquiry(candidate_ref: str) -> Enquiry:
             return Enquiry(
                 reference_number=candidate_ref,
+                idempotency_key=idempotency_key,
+                request_payload_hash=req_hash if idempotency_key else None,
                 full_name=full_name,
                 company_name=payload.company_name,
                 business_email=normalized_email,
@@ -797,15 +855,28 @@ async def submit_general_contact(
                 client_user_agent=user_agent,
             )
 
-        assigned_ref, _ = await _persist_enquiry_with_retry(
+        assigned_ref, existing_race = await _persist_enquiry_with_retry(
             db=db,
             reservation=reservation,
             outcome=outcome,
             ref_generator=generate_contact_reference,
             build_enquiry=build_contact_enquiry,
+            idempotency_key=idempotency_key,
+            req_hash=req_hash,
         )
 
-        # 5. Commit submission reservation quota only after DB commit succeeded
+        if existing_race is not None:
+            return ContactEnquiryEnvelope(
+                success=True,
+                data=ContactEnquiryData(
+                    reference_number=existing_race.reference_number,
+                    status="RECEIVED",
+                    message=f"Your corporate inquiry has been registered. Reference {existing_race.reference_number}.",
+                    recipient="info@edenbounty.org",
+                ),
+            )
+
+        # 6. Commit submission reservation quota only after DB commit succeeded
         await _shield_execute(reservation.commit())
 
         return ContactEnquiryEnvelope(

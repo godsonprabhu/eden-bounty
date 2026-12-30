@@ -365,3 +365,67 @@ async def test_contact_missing_general_contact_division_returns_500_without_cons
         assert len(public_rate_limiter._submissions[test_ip]) == 0
     finally:
         await seed_divisions(db_session)
+
+@pytest.mark.asyncio
+async def test_contact_idempotency_returns_original_reference_for_identical_retry(
+    db_session: AsyncSession,
+    async_client: AsyncClient,
+):
+    key = "contact-retry-key-00000001"
+    payload = _contact_payload()
+    first = await async_client.post(
+        "/api/v1/public/contact",
+        json={**payload, "idempotency_key": key},
+        headers={"Origin": TRUSTED_ORIGIN},
+    )
+    retry = await async_client.post(
+        "/api/v1/public/contact",
+        json=payload,
+        headers={"Origin": TRUSTED_ORIGIN, "Idempotency-Key": key},
+    )
+
+    assert first.status_code == status.HTTP_201_CREATED
+    assert retry.status_code == status.HTTP_201_CREATED
+    assert retry.json()["data"]["reference_number"] == first.json()["data"]["reference_number"]
+    assert await db_session.scalar(select(func.count(Enquiry.id))) == 1
+
+
+@pytest.mark.asyncio
+async def test_contact_idempotency_rejects_changed_payload_for_same_key(
+    db_session: AsyncSession,
+    async_client: AsyncClient,
+):
+    key = "contact-retry-key-00000002"
+    first = await async_client.post(
+        "/api/v1/public/contact",
+        json=_contact_payload(idempotency_key=key),
+        headers={"Origin": TRUSTED_ORIGIN},
+    )
+    changed = await async_client.post(
+        "/api/v1/public/contact",
+        json=_contact_payload(
+            idempotency_key=key,
+            comments="A materially different contact request with changed content.",
+        ),
+        headers={"Origin": TRUSTED_ORIGIN},
+    )
+
+    assert first.status_code == status.HTTP_201_CREATED
+    assert changed.status_code == status.HTTP_409_CONFLICT
+    assert await db_session.scalar(select(func.count(Enquiry.id))) == 1
+
+
+@pytest.mark.asyncio
+async def test_contact_idempotency_rejects_conflicting_header_and_body_keys(
+    async_client: AsyncClient,
+):
+    response = await async_client.post(
+        "/api/v1/public/contact",
+        json=_contact_payload(idempotency_key="contact-body-key-00000001"),
+        headers={
+            "Origin": TRUSTED_ORIGIN,
+            "Idempotency-Key": "contact-header-key-00000001",
+        },
+    )
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+
