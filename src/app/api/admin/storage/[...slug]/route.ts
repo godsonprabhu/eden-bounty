@@ -21,6 +21,16 @@ function getExtension(name: string): string {
   return idx >= 0 ? name.slice(idx).toLowerCase() : "";
 }
 
+function hasExpectedFileSignature(bytes: Buffer, mimeType: string): boolean {
+  if (mimeType === "application/pdf") return bytes.subarray(0, 5).equals(Buffer.from("%PDF-"));
+  if (mimeType === "image/png") return bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  if (mimeType === "image/jpeg") return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  if (mimeType === "image/webp") {
+    return bytes.length >= 12 && bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP";
+  }
+  return false;
+}
+
 export async function GET(_request: Request, context: { params: Promise<{ slug: string[] }> }) {
   const auth = await requireAdminUser();
   if (auth.error) return auth.error;
@@ -68,6 +78,9 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   const safeName = sanitizeFilename(file.name);
   const storagePath = `${prefix}/${Date.now()}_${safeName}`;
   const buffer = Buffer.from(await file.arrayBuffer());
+  if (!hasExpectedFileSignature(buffer, file.type)) {
+    return NextResponse.json({ detail: "File contents do not match the declared file type." }, { status: 415 });
+  }
 
   const admin = createSupabaseAdminClient();
   const { error } = await admin.storage.from(PRIVATE_BUCKET).upload(storagePath, buffer, {
@@ -76,7 +89,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   });
 
   if (error) {
-    return NextResponse.json({ detail: error.message }, { status: 500 });
+    return NextResponse.json({ detail: "Unable to store the uploaded file." }, { status: 500 });
   }
 
   return NextResponse.json({ path: storagePath, size: file.size, contentType: file.type }, { status: 201 });
