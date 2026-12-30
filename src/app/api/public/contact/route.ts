@@ -66,6 +66,7 @@ export async function POST(request: Request) {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
           ...(request.headers.get("origin") ? { Origin: request.headers.get("origin")! } : {}),
         },
         body: JSON.stringify({
@@ -76,6 +77,7 @@ export async function POST(request: Request) {
           country: d.country || "N/A",
           comments: d.message,
           website_url_hp: d.website_url_hp,
+          ...(idempotencyKey ? { idempotency_key: idempotencyKey } : {}),
         }),
         cache: "no-store",
       });
