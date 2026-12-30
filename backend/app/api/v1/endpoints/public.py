@@ -855,7 +855,7 @@ async def submit_general_contact(
                 client_user_agent=user_agent,
             )
 
-        assigned_ref, _ = await _persist_enquiry_with_retry(
+        assigned_ref, existing_race = await _persist_enquiry_with_retry(
             db=db,
             reservation=reservation,
             outcome=outcome,
