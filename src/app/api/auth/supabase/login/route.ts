@@ -40,27 +40,33 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json();
-    const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
-    const encryptedPassword = typeof body?.encryptedPassword === "string" ? body.encryptedPassword : "";
+    const encryptedCredentials = typeof body?.encryptedCredentials === "string" ? body.encryptedCredentials : "";
     const keyId = typeof body?.keyId === "string" ? body.keyId : "";
 
-    if (!email || !encryptedPassword || !keyId) {
-      return authJson({ error: "Email and encrypted password are required." }, 400);
+    if (!encryptedCredentials || !keyId) {
+      return authJson({ error: "Encrypted credentials are required." }, 400);
     }
-    if (keyId !== getKeyId() || encryptedPassword.length > 2048 ||
-        !/^[A-Za-z0-9+/]+={0,2}$/.test(encryptedPassword)) {
+    if (keyId !== getKeyId() || encryptedCredentials.length > 4096 ||
+        !/^[A-Za-z0-9+/]+={0,2}$/.test(encryptedCredentials)) {
       return authJson({ error: "Invalid secure login request." }, 400);
     }
 
-    let password: string;
+    let password = "";
+    let email = "";
     try {
       const decrypted = privateDecrypt({
         key: getPrivateKey(),
         padding: constants.RSA_PKCS1_OAEP_PADDING,
         oaepHash: "sha256",
-      }, Buffer.from(encryptedPassword, "base64"));
-      password = decrypted.toString("utf8");
-      if (!password || password.length > 1024) throw new Error("Invalid password payload");
+      }, Buffer.from(encryptedCredentials, "base64"));
+      const credentials = JSON.parse(decrypted.toString("utf8"));
+      if (typeof credentials?.email !== "string" || typeof credentials?.password !== "string" ||
+          credentials.email.length > 320 || !credentials.email.trim() ||
+          credentials.password.length < 1 || credentials.password.length > 256) {
+        throw new Error("Invalid credential payload");
+      }
+      email = credentials.email.trim().toLowerCase();
+      password = credentials.password;
     } catch {
       return authJson({ error: "Invalid email or password." }, 401);
     }
@@ -68,6 +74,7 @@ export async function POST(request: Request) {
     const supabase = await createSupabaseServerClient();
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
     password = "";
+    email = "";
 
     if (error || !data.user) return authJson({ error: "Invalid email or password." }, 401);
 
