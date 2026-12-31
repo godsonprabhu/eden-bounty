@@ -115,13 +115,47 @@ export async function apiLogin(credentials: LoginCredentials): Promise<{
   redirectTo: string;
 }> {
   if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true") {
+    const keyResponse = await fetch("/api/auth/supabase/login", {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+      credentials: "same-origin",
+    });
+    if (!keyResponse.ok) {
+      throw new AdminApiError(keyResponse.status, "Secure login is temporarily unavailable.");
+    }
+    const keyData = await keyResponse.json();
+    if (typeof keyData.publicKey !== "string" || typeof keyData.keyId !== "string") {
+      throw new AdminApiError(503, "Secure login is temporarily unavailable.");
+    }
+
+    const pemBody = keyData.publicKey.replace(/-----BEGIN PUBLIC KEY-----|-----END PUBLIC KEY-----|\\s/g, "");
+    const keyBytes = Uint8Array.from(atob(pemBody), (char) => char.charCodeAt(0));
+    const publicKey = await crypto.subtle.importKey(
+      "spki",
+      keyBytes,
+      { name: "RSA-OAEP", hash: "SHA-256" },
+      false,
+      ["encrypt"]
+    );
+    const encrypted = await crypto.subtle.encrypt(
+      { name: "RSA-OAEP" },
+      publicKey,
+      new TextEncoder().encode(credentials.password)
+    );
+    const encryptedPassword = btoa(
+      String.fromCharCode(...new Uint8Array(encrypted))
+    );
+
     const res = await fetch("/api/auth/supabase/login", {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       credentials: "include",
+      cache: "no-store",
       body: JSON.stringify({
         email: credentials.email.trim(),
-        password: credentials.password,
+        encryptedPassword,
+        keyId: keyData.keyId,
       }),
     });
     const data = await res.json().catch(() => ({}));
