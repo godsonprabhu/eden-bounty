@@ -138,17 +138,32 @@ export async function apiLogin(credentials: LoginCredentials): Promise<{
       false,
       ["encrypt"]
     );
+    const aesKey = await crypto.subtle.generateKey(
+      { name: "AES-GCM", length: 256 },
+      true,
+      ["encrypt"]
+    );
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const plaintext = new TextEncoder().encode(JSON.stringify({
+      email: credentials.email.trim(),
+      password: credentials.password,
+    }));
     const encrypted = await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv },
+      aesKey,
+      plaintext
+    );
+    const rawAesKey = await crypto.subtle.exportKey("raw", aesKey);
+    const encryptedKeyBuffer = await crypto.subtle.encrypt(
       { name: "RSA-OAEP" },
       publicKey,
-      new TextEncoder().encode(JSON.stringify({
-        email: credentials.email.trim(),
-        password: credentials.password,
-      }))
+      rawAesKey
     );
-    const encryptedCredentials = btoa(
-      String.fromCharCode(...new Uint8Array(encrypted))
-    );
+    const toBase64 = (bytes: Uint8Array) =>
+      btoa(String.fromCharCode(...bytes));
+    const encryptedKey = toBase64(new Uint8Array(encryptedKeyBuffer));
+    const ivBase64 = toBase64(iv);
+    const ciphertext = toBase64(new Uint8Array(encrypted));
 
     const res = await fetch("/api/auth/supabase/login", {
       method: "POST",
@@ -156,7 +171,9 @@ export async function apiLogin(credentials: LoginCredentials): Promise<{
       credentials: "include",
       cache: "no-store",
       body: JSON.stringify({
-        encryptedCredentials,
+        encryptedKey,
+        iv: ivBase64,
+        ciphertext,
         keyId: keyData.keyId,
       }),
     });
