@@ -1,4 +1,4 @@
-import { createPrivateKey, createPublicKey, constants, privateDecrypt } from "node:crypto";
+import { createPrivateKey, createPublicKey, constants, privateDecrypt, createDecipheriv } from "node:crypto";
 import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -40,25 +40,39 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json();
-    const encryptedCredentials = typeof body?.encryptedCredentials === "string" ? body.encryptedCredentials : "";
+    const encryptedKey = typeof body?.encryptedKey === "string" ? body.encryptedKey : "";
+    const iv = typeof body?.iv === "string" ? body.iv : "";
+    const ciphertext = typeof body?.ciphertext === "string" ? body.ciphertext : "";
     const keyId = typeof body?.keyId === "string" ? body.keyId : "";
 
-    if (!encryptedCredentials || !keyId) {
+    if (!encryptedKey || !iv || !ciphertext || !keyId) {
       return authJson({ error: "Encrypted credentials are required." }, 400);
     }
-    if (keyId !== getKeyId() || encryptedCredentials.length > 4096 ||
-        !/^[A-Za-z0-9+/]+={0,2}$/.test(encryptedCredentials)) {
+    const isBase64 = (value: string) => /^[A-Za-z0-9+/]+={0,2}$/.test(value);
+    if (keyId !== getKeyId() || encryptedKey.length > 1024 ||
+        iv.length !== 16 || ciphertext.length > 4096 ||
+        !isBase64(encryptedKey) || !isBase64(iv) || !isBase64(ciphertext)) {
       return authJson({ error: "Invalid secure login request." }, 400);
     }
 
     let password = "";
     let email = "";
     try {
-      const decrypted = privateDecrypt({
+      const rawAesKey = privateDecrypt({
         key: getPrivateKey(),
         padding: constants.RSA_PKCS1_OAEP_PADDING,
         oaepHash: "sha256",
-      }, Buffer.from(encryptedCredentials, "base64"));
+      }, Buffer.from(encryptedKey, "base64"));
+      if (rawAesKey.length !== 32) throw new Error("Invalid encryption key");
+      const ivBytes = Buffer.from(iv, "base64");
+      const encryptedBytes = Buffer.from(ciphertext, "base64");
+      if (ivBytes.length !== 12 || encryptedBytes.length <= 16) throw new Error("Invalid encrypted payload");
+      const authTag = encryptedBytes.subarray(encryptedBytes.length - 16);
+      const encryptedBody = encryptedBytes.subarray(0, encryptedBytes.length - 16);
+      const decipher = createDecipheriv("aes-256-gcm", rawAesKey, ivBytes);
+      decipher.setAuthTag(authTag);
+      const decrypted = Buffer.concat([decipher.update(encryptedBody), decipher.final()]);
+      rawAesKey.fill(0);
       const credentials = JSON.parse(decrypted.toString("utf8"));
       if (typeof credentials?.email !== "string" || typeof credentials?.password !== "string" ||
           credentials.email.length > 320 || !credentials.email.trim() ||
