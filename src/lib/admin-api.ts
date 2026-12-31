@@ -141,9 +141,12 @@ export async function apiLogin(credentials: LoginCredentials): Promise<{
     const encrypted = await crypto.subtle.encrypt(
       { name: "RSA-OAEP" },
       publicKey,
-      new TextEncoder().encode(credentials.password)
+      new TextEncoder().encode(JSON.stringify({
+        email: credentials.email.trim(),
+        password: credentials.password,
+      }))
     );
-    const encryptedPassword = btoa(
+    const encryptedCredentials = btoa(
       String.fromCharCode(...new Uint8Array(encrypted))
     );
 
@@ -153,8 +156,7 @@ export async function apiLogin(credentials: LoginCredentials): Promise<{
       credentials: "include",
       cache: "no-store",
       body: JSON.stringify({
-        email: credentials.email.trim(),
-        encryptedPassword,
+        encryptedCredentials,
         keyId: keyData.keyId,
       }),
     });
