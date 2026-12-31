@@ -129,7 +129,7 @@ export async function apiLogin(credentials: LoginCredentials): Promise<{
       throw new AdminApiError(503, "Secure login is temporarily unavailable.");
     }
 
-    const pemBody = keyData.publicKey.replace(/-----BEGIN PUBLIC KEY-----|-----END PUBLIC KEY-----|\\s/g, "");
+    const pemBody = keyData.publicKey.replace(/-----BEGIN PUBLIC KEY-----|-----END PUBLIC KEY-----|\s/g, "");
     const keyBytes = Uint8Array.from(atob(pemBody), (char) => char.charCodeAt(0));
     const publicKey = await crypto.subtle.importKey(
       "spki",
