@@ -68,6 +68,35 @@ async function recordSecurityEvent(
           last_seen_at: new Date().toISOString(),
         }, { onConflict: "fingerprint", ignoreDuplicates: false });
       }
+
+      // Password spraying can target several accounts from one source while
+      // keeping per-account failure counts low. Detect distinct attempted
+      // identities without retaining raw source addresses.
+      const { data: recentFailures } = await admin
+        .from("security_monitor_events")
+        .select("actor_email")
+        .eq("event_type", "SIGN_IN_FAILED")
+        .eq("source_ip_hash", sourceIpHash)
+        .gte("occurred_at", windowStart)
+        .limit(100);
+      const distinctAccounts = new Set(
+        (recentFailures ?? [])
+          .map((event) => typeof event.actor_email === "string" ? event.actor_email.toLowerCase() : "")
+          .filter(Boolean),
+      );
+      if (distinctAccounts.size >= 4) {
+        const fingerprint = `auth:multi-account-failures:${sourceIpHash}`;
+        await admin.from("security_monitor_incidents").upsert({
+          fingerprint,
+          title: "Possible password-spraying activity",
+          description: "Failed sign-in attempts targeted four or more distinct account identities from the same privacy-preserving source identifier within 15 minutes. Review provider authentication logs and source context before classifying this as malicious.",
+          severity: "HIGH",
+          status: "OPEN",
+          source: "authentication",
+          last_seen_at: new Date().toISOString(),
+          metadata: { distinct_accounts_observed: distinctAccounts.size, window_minutes: 15 },
+        }, { onConflict: "fingerprint", ignoreDuplicates: false });
+      }
     }
 
     // Detect repeated account-level authorization denials separately from
