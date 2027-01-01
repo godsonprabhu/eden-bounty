@@ -73,7 +73,8 @@ jobs:
             supabase/migrations/20270101200000_security_monitor_session_events.sql \
             supabase/migrations/20270101220000_security_monitor_account_access_blocked.sql \
             supabase/migrations/20270101230000_security_monitor_storage_events.sql \
-            supabase/migrations/20270101240000_security_monitor_investor_document_events.sql
+            supabase/migrations/20270101240000_security_monitor_investor_document_events.sql \
+            supabase/migrations/20270101250000_security_monitor_investor_sensitive_data_events.sql
           do
             echo "Applying $migration"
             psql -h localhost -U postgres -d monitoring_ci -v ON_ERROR_STOP=1 -f "$migration"
@@ -96,7 +97,11 @@ jobs:
             ('STORAGE_OBJECT_UPLOADED', NULL, '{"bucket":"eden-bounty-private","object_path":"ci/test.pdf"}'::jsonb),
             ('STORAGE_OBJECT_DELETED', NULL, '{"bucket":"eden-bounty-private","object_path":"ci/test.pdf"}'::jsonb),
             ('INVESTOR_DOCUMENT_LIST_ACCESSED', NULL, '{"resource":"investor_kit_documents","outcome":"success"}'::jsonb),
-            ('INVESTOR_DOCUMENT_LIST_FAILED', NULL, '{"resource":"investor_kit_documents","outcome":"failed"}'::jsonb);
+            ('INVESTOR_DOCUMENT_LIST_FAILED', NULL, '{"resource":"investor_kit_documents","outcome":"failed"}'::jsonb),
+            ('INVESTOR_FINANCIAL_DATA_ACCESSED', NULL, '{"resource":"investor_dividends","outcome":"success"}'::jsonb),
+            ('INVESTOR_FINANCIAL_DATA_FAILED', NULL, '{"resource":"investor_dividends","outcome":"failed"}'::jsonb),
+            ('INVESTOR_CONTENT_ACCESSED', NULL, '{"resource":"investor_content","outcome":"success"}'::jsonb),
+            ('INVESTOR_CONTENT_ACCESS_FAILED', NULL, '{"resource":"investor_content","outcome":"failed"}'::jsonb);
           DO $body$
           DECLARE session_events integer;
           BEGIN
