@@ -85,7 +85,7 @@ jobs:
             (fingerprint, title, description, severity, source)
           VALUES
             ('ci-fingerprint', 'CI recurrence test', 'Validate recurrence counter behaviour.', 'LOW', 'ci');
-          DO $
+          DO $body$
           DECLARE initial_count integer; recurrence_count integer; triage_count integer;
           BEGIN
             SELECT occurrence_count INTO initial_count
@@ -105,9 +105,9 @@ jobs:
             SELECT occurrence_count INTO triage_count
               FROM public.security_monitor_incidents WHERE fingerprint = 'ci-fingerprint';
             IF triage_count <> 2 THEN RAISE EXCEPTION 'Triage update must not increment recurrence count'; END IF;
-          END $;
+          END $body$;
 
-          DO $
+          DO $body$
           BEGIN
             IF has_table_privilege('anon', 'public.security_monitor_events', 'SELECT')
               OR has_table_privilege('authenticated', 'public.security_monitor_events', 'INSERT')
@@ -121,7 +121,7 @@ jobs:
             THEN
               RAISE EXCEPTION 'Service role is missing required monitoring privileges';
             END IF;
-          END $;
+          END $body$;
           SQL
 
   validate:
