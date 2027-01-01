@@ -115,11 +115,12 @@ export async function POST(request: Request) {
 
     const supabase = await createSupabaseServerClient();
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    const attemptedEmail = email;
     password = "";
     email = "";
 
     if (error || !data.user) {
-      await recordSecurityEvent("SIGN_IN_FAILED", request, { email });
+      await recordSecurityEvent("SIGN_IN_FAILED", request, { email: attemptedEmail });
       return authJson({ error: "Invalid email or password." }, 401);
     }
 
