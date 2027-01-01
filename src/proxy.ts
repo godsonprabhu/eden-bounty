@@ -51,10 +51,36 @@ export async function proxy(request: NextRequest) {
     return response;
   }
 
-  // The isolated Playwright harness exercises legacy FastAPI sessions.
-  // Supabase route gating is enabled only when the deployment explicitly
-  // selects Supabase Auth; production remains protected with its true flag.
+  // Legacy FastAPI sessions must be validated at the edge before any
+  // protected admin HTML is served. The client-side auth provider remains a
+  // UX guard only; it is not an authorization boundary.
   if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH !== "true") {
+    if (pathname.startsWith("/admin")) {
+      const backendUrl = process.env.INTERNAL_BACKEND_URL;
+      if (!backendUrl) {
+        return NextResponse.redirect(new URL("/login?reason=auth-unavailable", request.url));
+      }
+      try {
+        const sessionCheck = await fetch(new URL("/api/v1/auth/me", backendUrl), {
+          method: "GET",
+          headers: {
+            Accept: "application/json",
+            Cookie: request.headers.get("cookie") ?? "",
+          },
+          cache: "no-store",
+          signal: AbortSignal.timeout(5000),
+        });
+        if (!sessionCheck.ok) {
+          const loginUrl = request.nextUrl.clone();
+          loginUrl.pathname = "/login";
+          loginUrl.searchParams.set("returnUrl", `${pathname}${request.nextUrl.search}`);
+          return NextResponse.redirect(loginUrl);
+        }
+      } catch {
+        // Fail closed: an unavailable auth backend must never expose admin pages.
+        return NextResponse.redirect(new URL("/login?reason=auth-unavailable", request.url));
+      }
+    }
     return response;
   }
   const refreshedCookies: Array<{
