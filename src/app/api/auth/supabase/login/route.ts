@@ -25,9 +25,9 @@ function getKeyId() {
 
 
 async function recordSecurityEvent(
-  eventType: "SIGN_IN_SUCCEEDED" | "SIGN_IN_FAILED" | "SIGN_IN_DENIED",
+  eventType: "SIGN_IN_SUCCEEDED" | "SIGN_IN_FAILED" | "SIGN_IN_DENIED" | "SESSION_STARTED" | "SESSION_SIGNED_OUT",
   request: Request,
-  details: { email?: string; userId?: string; role?: string; reason?: string } = {},
+  details: { email?: string; userId?: string; role?: string; reason?: string; sessionExpiresAt?: string } = {},
 ) {
   try {
     const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "";
@@ -43,6 +43,7 @@ async function recordSecurityEvent(
       role: details.role ?? null,
       source_ip_hash: sourceIpHash,
       metadata: details.reason ? { reason: details.reason } : {},
+      session_expires_at: details.sessionExpiresAt ?? null,
     });
   } catch {
     // Monitoring failures must never change the authentication response.
@@ -156,6 +157,14 @@ export async function POST(request: Request) {
       role === "INVESTOR" ? "/investors/portal" : "/account";
 
     await recordSecurityEvent("SIGN_IN_SUCCEEDED", request, { email: data.user.email, userId: data.user.id, role });
+    if (data.session?.expires_at) {
+      await recordSecurityEvent("SESSION_STARTED", request, {
+        email: data.user.email,
+        userId: data.user.id,
+        role,
+        sessionExpiresAt: new Date(data.session.expires_at * 1000).toISOString(),
+      });
+    }
     return authJson({ success: true, user: { id: data.user.id, email: data.user.email, role }, redirectTo });
   } catch {
     return authJson({ error: "Authentication request failed." }, 500);
