@@ -27,7 +27,8 @@ export default function IncidentManagement() {
   const [notes, setNotes] = useState<Note[]>([]);
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);\n  const [reportPeriod, setReportPeriod] = useState<"24h" | "7d" | "30d">("7d");
+  const [busy, setBusy] = useState(false);
+  const [reportPeriod, setReportPeriod] = useState<"24h" | "7d" | "30d">("7d");
 
   const load = useCallback(async () => {
     setBusy(true);
