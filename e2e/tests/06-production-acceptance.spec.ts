@@ -21,8 +21,13 @@ test.describe("Phase 5: Production Acceptance - Public Pages and Console Hygiene
     test(`public page ${route.path} loads cleanly without console errors`, async ({ page }) => {
       const consoleErrors: string[] = [];
       let expectedUnauthenticatedChecks = 0;
+      const expectedUnauthenticatedPaths = new Set([
+        "/api/auth/supabase/me",
+        "/api/customer/me",
+      ]);
       page.on("response", (response) => {
-        if (response.status() === 401 && new URL(response.url()).pathname === "/api/auth/supabase/me") {
+        const pathname = new URL(response.url()).pathname;
+        if (response.status() === 401 && expectedUnauthenticatedPaths.has(pathname)) {
           expectedUnauthenticatedChecks += 1;
         }
       });
