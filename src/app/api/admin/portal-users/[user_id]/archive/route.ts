@@ -37,5 +37,12 @@ export async function POST(_request: Request, context: { params: Promise<{ user_
       detail: "Investor is archived and inactive, but Auth session revocation failed. Keep the account blocked and retry the archive operation.",
     }, { status: 502 });
   }
+  await admin.from("security_monitor_events").insert({
+    event_type: "SESSION_REVOKED",
+    actor_id: user_id,
+    actor_email: current.email,
+    role: current.role,
+    metadata: { scope: "account_archive_auth_ban", initiated_by: auth.user.id },
+  });
   return NextResponse.json({ success: true });
 }
