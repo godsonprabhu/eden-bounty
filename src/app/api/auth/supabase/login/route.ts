@@ -44,6 +44,31 @@ async function recordSecurityEvent(
       source_ip_hash: sourceIpHash,
       metadata: details.reason ? { reason: details.reason } : {},
     });
+
+    // Correlate repeated failed attempts from the same hashed source. Never
+    // persist raw IP addresses, credentials, request bodies, or session tokens.
+    if (eventType === "SIGN_IN_FAILED" && sourceIpHash) {
+      const windowStart = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+      const { count } = await admin
+        .from("security_monitor_events")
+        .select("id", { count: "exact", head: true })
+        .eq("event_type", "SIGN_IN_FAILED")
+        .eq("source_ip_hash", sourceIpHash)
+        .gte("occurred_at", windowStart);
+
+      if ((count ?? 0) >= 8) {
+        const fingerprint = `auth:repeated-failures:${sourceIpHash}`;
+        await admin.from("security_monitor_incidents").upsert({
+          fingerprint,
+          title: "Repeated failed sign-in attempts",
+          description: "Eight or more failed sign-in attempts were recorded from the same privacy-preserving source identifier within 15 minutes. Review authentication logs and determine whether this is malicious activity or a legitimate user issue.",
+          severity: "HIGH",
+          status: "OPEN",
+          source: "authentication",
+          last_seen_at: new Date().toISOString(),
+        }, { onConflict: "fingerprint", ignoreDuplicates: false });
+      }
+    }
   } catch {
     // Monitoring failures must never change the authentication response.
   }
