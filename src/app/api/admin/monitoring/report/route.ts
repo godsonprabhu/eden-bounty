@@ -11,8 +11,10 @@ const headers = {
 };
 
 function csv(value: unknown): string {
-  const text = value === null || value === undefined ? "" : String(value);
-  return '"' + text.replace(/"/g, '""').replace(/\r?\n/g, " ") + '"';
+  let text = value === null || value === undefined ? "" : String(value);
+  text = text.replace(/\r?\n/g, " ");
+  if (/^[\s]*[=+@-]/.test(text)) text = "'" + text;
+  return '"' + text.replace(/"/g, '""') + '"';
 }
 
 export async function GET(request: Request) {
