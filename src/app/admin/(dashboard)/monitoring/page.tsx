@@ -18,7 +18,7 @@ type MonitoringData = {
   application: { status: string; database?: string; timestamp?: string };
   databaseAuditAccess: string;
   windowHours: number;
-  metrics: { failedSignIns: number; successfulSignIns: number; eventsObserved: number };
+  metrics: { signInMetrics: "not_instrumented"; eventsObserved: number };
   events: MonitoringEvent[];
   coverage: {
     applicationHealth: boolean;
@@ -129,13 +129,13 @@ export default function MonitoringPage() {
         </article>
         <article className="rounded-[2px] border border-line eb-glass p-4">
           <div className="flex items-center gap-2 text-xs text-ink-subtle"><ShieldAlert className="h-4 w-4" /> Failed sign-ins</div>
-          <p className="mt-3 text-2xl font-semibold text-ink">{data?.metrics.failedSignIns ?? "—"}</p>
-          <p className="mt-1 text-[11px] text-ink-subtle">Recorded in the last 24 hours</p>
+          <p className="mt-3 text-lg font-semibold text-ink">Not instrumented</p>
+          <p className="mt-1 text-[11px] text-ink-subtle">Supabase Auth log ingestion is not connected</p>
         </article>
         <article className="rounded-[2px] border border-line eb-glass p-4">
           <div className="flex items-center gap-2 text-xs text-ink-subtle"><Activity className="h-4 w-4" /> Successful portal sign-ins</div>
-          <p className="mt-3 text-2xl font-semibold text-ink">{data?.metrics.successfulSignIns ?? "—"}</p>
-          <p className="mt-1 text-[11px] text-ink-subtle">Recorded in the last 24 hours</p>
+          <p className="mt-3 text-lg font-semibold text-ink">Not instrumented</p>
+          <p className="mt-1 text-[11px] text-ink-subtle">Supabase Auth log ingestion is not connected</p>
         </article>
       </section>
 
