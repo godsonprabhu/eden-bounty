@@ -208,6 +208,28 @@ export async function POST(request: Request) {
       role === "INVESTOR" ? "/investors/portal" : "/account";
 
     await recordSecurityEvent("SIGN_IN_SUCCEEDED", request, { email: data.user.email, userId: data.user.id, role });
+
+    // Record session creation using a keyed fingerprint only. Session tokens
+    // themselves are never written to the monitoring database.
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+      const sessionFingerprint = serviceKey && sessionData.session?.access_token
+        ? createHmac("sha256", serviceKey).update(sessionData.session.access_token).digest("hex")
+        : null;
+      const admin = createSupabaseAdminClient();
+      await admin.from("security_monitor_events").insert({
+        event_type: "SESSION_CREATED",
+        actor_id: data.user.id,
+        actor_email: data.user.email ?? null,
+        role,
+        session_fingerprint: sessionFingerprint,
+        metadata: { expires_at: sessionData.session?.expires_at ?? null },
+      });
+    } catch {
+      // Session telemetry must not change a successful login response.
+    }
+
     return authJson({ success: true, user: { id: data.user.id, email: data.user.email, role }, redirectTo });
   } catch {
     return authJson({ error: "Authentication request failed." }, 500);
