@@ -18,7 +18,7 @@ type MonitoringData = {
   application: { status: string; database?: string; timestamp?: string };
   databaseAuditAccess: string;
   windowHours: number;
-  metrics: { signInMetrics: "not_instrumented"; eventsObserved: number };
+  metrics: { successfulSignIns: number; failedSignIns: number; deniedSignIns: number; eventsObserved: number };
   events: MonitoringEvent[];
   coverage: {
     applicationHealth: boolean;
@@ -129,13 +129,13 @@ export default function MonitoringPage() {
         </article>
         <article className="rounded-[2px] border border-line eb-glass p-4">
           <div className="flex items-center gap-2 text-xs text-ink-subtle"><ShieldAlert className="h-4 w-4" /> Failed sign-ins</div>
-          <p className="mt-3 text-lg font-semibold text-ink">Not instrumented</p>
-          <p className="mt-1 text-[11px] text-ink-subtle">Supabase Auth log ingestion is not connected</p>
+          <p className="mt-3 text-2xl font-semibold text-ink">{data?.metrics.failedSignIns ?? "—"}</p>
+          <p className="mt-1 text-[11px] text-ink-subtle">Application-recorded failed sign-ins · 24 hours</p>
         </article>
         <article className="rounded-[2px] border border-line eb-glass p-4">
           <div className="flex items-center gap-2 text-xs text-ink-subtle"><Activity className="h-4 w-4" /> Successful portal sign-ins</div>
-          <p className="mt-3 text-lg font-semibold text-ink">Not instrumented</p>
-          <p className="mt-1 text-[11px] text-ink-subtle">Supabase Auth log ingestion is not connected</p>
+          <p className="mt-3 text-2xl font-semibold text-ink">{data?.metrics.successfulSignIns ?? "—"}</p>
+          <p className="mt-1 text-[11px] text-ink-subtle">Application-recorded successful sign-ins · 24 hours</p>
         </article>
       </section>
 
@@ -145,7 +145,7 @@ export default function MonitoringPage() {
           <div>
             <h2 className="text-sm font-semibold text-ink">Monitoring coverage — initial stage</h2>
             <p className="mt-1 text-xs leading-relaxed text-ink-muted">
-              This dashboard refreshes while it is open. It checks website readiness and displays security events already written to the application audit ledger. It is not yet a 24/7 alerting service and does not currently inspect Supabase provider logs, Vercel infrastructure logs, or detect data exfiltration.
+              This dashboard refreshes while it is open. It checks website readiness and displays security events already written to the application audit ledger. Scheduled health checks run separately through GitHub Actions. Supabase provider logs, Vercel infrastructure logs, and data-exfiltration detection are not connected.
             </p>
           </div>
         </div>
