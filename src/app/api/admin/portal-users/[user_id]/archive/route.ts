@@ -38,7 +38,7 @@ export async function POST(_request: Request, context: { params: Promise<{ user_
     }, { status: 502 });
   }
   const { error: monitoringError } = await admin.from("security_monitor_events").insert({
-    event_type: "SESSION_REVOKED",
+    event_type: "ACCOUNT_ACCESS_BLOCKED",
     actor_id: user_id,
     actor_email: current.email,
     role: current.role,
