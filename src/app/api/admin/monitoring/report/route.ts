@@ -49,6 +49,19 @@ export async function GET(request: Request) {
     return NextResponse.json({ detail: "Report data is unavailable. Verify monitoring migrations and database access." }, { status: 503, headers: { "Cache-Control": "no-store" } });
   }
 
+  const auditRows = auditResult.data ?? [];
+  const databaseActivity = {
+    applicationMutationsObserved: auditRows.length,
+    createOperations: auditRows.filter((row) => /create|insert|add/i.test(row.action)).length,
+    updateOperations: auditRows.filter((row) => /update|change|modify/i.test(row.action)).length,
+    deleteOperations: auditRows.filter((row) => /delete|remove|archive/i.test(row.action)).length,
+    sensitiveEntityOperations: auditRows.filter((row) =>
+      /admin_users|portal_users|investments|investor_dividends|investor_documents|orders|enquiries/i.test(row.entity_table),
+    ).length,
+    distinctActors: new Set(auditRows.map((row) => row.actor_email).filter(Boolean)).size,
+    distinctEntities: new Set(auditRows.map((row) => row.entity_table).filter(Boolean)).size,
+  };
+
   const rows: string[][] = [
     ["EDEN BOUNTY — SECURITY MONITORING REPORT"],
     ["Generated at", new Date().toISOString()],
@@ -57,7 +70,17 @@ export async function GET(request: Request) {
     ["To", new Date().toISOString()],
     ["Incidents", String(incidentResult.data?.length ?? 0)],
     ["Security events", String(securityResult.data?.length ?? 0)],
-    ["Audit events", String(auditResult.data?.length ?? 0)],
+    ["Audit events", String(auditRows.length)],
+    [],
+    ["APPLICATION DATABASE ACTIVITY (audit_logs; not direct SQL query audit)"],
+    ["Metric", "Count"],
+    ["Application mutations observed", String(databaseActivity.applicationMutationsObserved)],
+    ["Create/insert operations", String(databaseActivity.createOperations)],
+    ["Update/change operations", String(databaseActivity.updateOperations)],
+    ["Delete/archive operations", String(databaseActivity.deleteOperations)],
+    ["Sensitive-entity operations", String(databaseActivity.sensitiveEntityOperations)],
+    ["Distinct actors", String(databaseActivity.distinctActors)],
+    ["Distinct entities", String(databaseActivity.distinctEntities)],
     [],
     ["INCIDENT REGISTER"],
     ["ID", "Title", "Severity", "Status", "Source", "Occurrences", "First seen", "Last seen", "Fingerprint", "Description", "Resolution", "Assigned to"],
