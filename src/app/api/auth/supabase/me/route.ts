@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import { NextResponse } from "next/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { classifySessionFailure } from "@/lib/security/session-error-classification";
 
 const noStore = { "Cache-Control": "no-store, private" };
 
@@ -41,33 +42,9 @@ export async function GET() {
   const { data: { user }, error } = await supabase.auth.getUser();
 
   if (error || !user) {
-    const errorCode = typeof error?.code === "string" ? error.code.toLowerCase() : "";
-    const errorMessage = typeof error?.message === "string" ? error.message.toLowerCase() : "";
-    const providerConfirmedExpiry =
-      errorCode.includes("expired") ||
-      errorCode === "session_expired" ||
-      errorMessage.includes("jwt expired") ||
-      errorMessage.includes("token has expired");
-    if (providerConfirmedExpiry) {
-      await recordSessionFailure("SESSION_EXPIRED", preValidationSession, "provider_reported_expiry");
-    } else {
-      const refreshFailureCodes = new Set([
-        "refresh_token_not_found",
-        "invalid_refresh_token",
-        "refresh_token_already_used",
-        "session_not_found",
-      ]);
-      const providerConfirmedRefreshFailure =
-        refreshFailureCodes.has(errorCode) ||
-        (errorMessage.includes("refresh token") && (
-          errorMessage.includes("invalid") ||
-          errorMessage.includes("expired") ||
-          errorMessage.includes("already used") ||
-          errorMessage.includes("not found")
-        ));
-      if (providerConfirmedRefreshFailure) {
-        await recordSessionFailure("SESSION_REFRESH_FAILED", preValidationSession, "provider_reported_refresh_failure");
-      }
+    const failure = classifySessionFailure(error);
+    if (failure) {
+      await recordSessionFailure(failure.eventType, preValidationSession, failure.reason);
     }
     return NextResponse.json(
       { error: "Not authenticated." },
