@@ -69,6 +69,33 @@ async function recordSecurityEvent(
         }, { onConflict: "fingerprint", ignoreDuplicates: false });
       }
     }
+
+    // Detect repeated account-level authorization denials separately from
+    // password failures. This catches inactive/invalid-role account access
+    // attempts without treating ordinary incorrect passwords as account abuse.
+    if (eventType === "SIGN_IN_DENIED" && details.userId) {
+      const windowStart = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+      const { count } = await admin
+        .from("security_monitor_events")
+        .select("id", { count: "exact", head: true })
+        .eq("event_type", "SIGN_IN_DENIED")
+        .eq("actor_id", details.userId)
+        .gte("occurred_at", windowStart);
+
+      if ((count ?? 0) >= 5) {
+        const fingerprint = `auth:repeated-account-denials:${details.userId}`;
+        await admin.from("security_monitor_incidents").upsert({
+          fingerprint,
+          title: "Repeated account access denials",
+          description: "Five or more authorization denials were recorded for the same account within 30 minutes. Review account status, role assignments and authentication audit events.",
+          severity: "MEDIUM",
+          status: "OPEN",
+          source: "authorization",
+          last_seen_at: new Date().toISOString(),
+          metadata: { role: details.role ?? null, reason: details.reason ?? null },
+        }, { onConflict: "fingerprint", ignoreDuplicates: false });
+      }
+    }
   } catch {
     // Monitoring failures must never change the authentication response.
   }
