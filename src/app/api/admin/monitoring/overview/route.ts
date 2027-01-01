@@ -64,7 +64,7 @@ export async function GET(request: Request) {
       .limit(50),
     admin
       .from("security_monitor_events")
-      .select("id,occurred_at,actor_email,event_type,role,metadata")
+      .select("id,occurred_at,actor_email,event_type,role,metadata,session_fingerprint")
       .gte("occurred_at", since)
       .order("occurred_at", { ascending: false })
       .limit(100),
