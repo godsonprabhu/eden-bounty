@@ -1,0 +1,90 @@
+import { NextResponse } from "next/server";
+import { requireAdminUser } from "@/lib/admin-auth";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const headers = {
+  "Cache-Control": "no-store, private",
+  "Content-Type": "text/csv; charset=utf-8",
+};
+
+function csv(value: unknown): string {
+  const text = value === null || value === undefined ? "" : String(value);
+  return '"' + text.replace(/"/g, '""').replace(/\r?\n/g, " ") + '"';
+}
+
+export async function GET(request: Request) {
+  const auth = await requireAdminUser();
+  if ("error" in auth) return auth.error;
+  if (auth.user.app_metadata?.role !== "SUPER_ADMIN") {
+    return NextResponse.json({ detail: "Super administrator access required." }, { status: 403, headers: { "Cache-Control": "no-store" } });
+  }
+
+  const requested = new URL(request.url).searchParams.get("period") ?? "24h";
+  const periods: Record<string, number> = { "24h": 24, "7d": 168, "30d": 720 };
+  if (!(requested in periods)) {
+    return NextResponse.json({ detail: "Period must be 24h, 7d or 30d." }, { status: 400, headers: { "Cache-Control": "no-store" } });
+  }
+  const hours = periods[requested];
+  const since = new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
+  const admin = createSupabaseAdminClient();
+
+  const [incidentResult, securityResult, auditResult] = await Promise.all([
+    admin.from("security_monitor_incidents")
+      .select("id,title,description,severity,status,source,fingerprint,first_seen_at,last_seen_at,occurrence_count,assigned_to,resolution")
+      .gte("last_seen_at", since).order("last_seen_at", { ascending: false }).limit(1000),
+    admin.from("security_monitor_events")
+      .select("occurred_at,event_type,actor_email,role,metadata")
+      .gte("occurred_at", since).order("occurred_at", { ascending: false }).limit(2000),
+    admin.from("audit_logs")
+      .select("timestamp,actor_email,action,entity_table,new_state")
+      .gte("timestamp", since).order("timestamp", { ascending: false }).limit(2000),
+  ]);
+
+  if (incidentResult.error || securityResult.error || auditResult.error) {
+    return NextResponse.json({ detail: "Report data is unavailable. Verify monitoring migrations and database access." }, { status: 503, headers: { "Cache-Control": "no-store" } });
+  }
+
+  const rows: string[][] = [
+    ["EDEN BOUNTY — SECURITY MONITORING REPORT"],
+    ["Generated at", new Date().toISOString()],
+    ["Reporting period", requested],
+    ["From", since],
+    ["To", new Date().toISOString()],
+    ["Incidents", String(incidentResult.data?.length ?? 0)],
+    ["Security events", String(securityResult.data?.length ?? 0)],
+    ["Audit events", String(auditResult.data?.length ?? 0)],
+    [],
+    ["INCIDENT REGISTER"],
+    ["ID", "Title", "Severity", "Status", "Source", "Occurrences", "First seen", "Last seen", "Fingerprint", "Description", "Resolution", "Assigned to"],
+    ...(incidentResult.data ?? []).map((item) => [
+      String(item.id), item.title, item.severity, item.status, item.source,
+      String(item.occurrence_count), item.first_seen_at, item.last_seen_at,
+      item.fingerprint, item.description, item.resolution ?? "", item.assigned_to ?? "",
+    ]),
+    [],
+    ["AUTHENTICATION / SECURITY EVENTS"],
+    ["Time", "Event", "Account", "Role", "Metadata"],
+    ...(securityResult.data ?? []).map((item) => [
+      item.occurred_at, item.event_type, item.actor_email ?? "", item.role ?? "",
+      JSON.stringify(item.metadata ?? {}),
+    ]),
+    [],
+    ["APPLICATION AUDIT EVENTS"],
+    ["Time", "Action", "Account", "Entity", "Context"],
+    ...(auditResult.data ?? []).map((item) => [
+      item.timestamp, item.action, item.actor_email ?? "", item.entity_table ?? "",
+      JSON.stringify(item.new_state ?? {}),
+    ]),
+  ];
+  const body = rows.map((row) => row.map(csv).join(",")).join("\r\n");
+  return new NextResponse("\uFEFF" + body, {
+    status: 200,
+    headers: {
+      ...headers,
+      "Content-Disposition": `attachment; filename="eden-bounty-security-report-${requested}-${new Date().toISOString().slice(0, 10)}.csv"`,
+    },
+  });
+}
