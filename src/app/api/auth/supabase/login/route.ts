@@ -1,6 +1,8 @@
 import { createPrivateKey, createPublicKey, constants, privateDecrypt, createDecipheriv } from "node:crypto";
 import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { createHmac } from "node:crypto";
 
 export const runtime = "nodejs";
 const AUTH_RESPONSE_HEADERS = {
@@ -19,6 +21,32 @@ function getPrivateKey() {
 
 function getKeyId() {
   return process.env.AUTH_ENCRYPTION_KEY_ID || "primary";
+}
+
+
+async function recordSecurityEvent(
+  eventType: "SIGN_IN_SUCCEEDED" | "SIGN_IN_FAILED" | "SIGN_IN_DENIED",
+  request: Request,
+  details: { email?: string; userId?: string; role?: string; reason?: string } = {},
+) {
+  try {
+    const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "";
+    const secret = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const sourceIpHash = forwarded && secret
+      ? createHmac("sha256", secret).update(forwarded).digest("hex")
+      : null;
+    const admin = createSupabaseAdminClient();
+    await admin.from("security_monitor_events").insert({
+      event_type: eventType,
+      actor_id: details.userId ?? null,
+      actor_email: details.email ?? null,
+      role: details.role ?? null,
+      source_ip_hash: sourceIpHash,
+      metadata: details.reason ? { reason: details.reason } : {},
+    });
+  } catch {
+    // Monitoring failures must never change the authentication response.
+  }
 }
 
 export async function GET() {
@@ -87,15 +115,20 @@ export async function POST(request: Request) {
 
     const supabase = await createSupabaseServerClient();
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    const attemptedEmail = email;
     password = "";
     email = "";
 
-    if (error || !data.user) return authJson({ error: "Invalid email or password." }, 401);
+    if (error || !data.user) {
+      await recordSecurityEvent("SIGN_IN_FAILED", request, { email: attemptedEmail });
+      return authJson({ error: "Invalid email or password." }, 401);
+    }
 
     const role = data.user.app_metadata?.role as string | undefined;
     const allowedRoles = ["ADMIN", "SUPER_ADMIN", "CUSTOMER", "INVESTOR"];
     if (!role || !allowedRoles.includes(role)) {
       await supabase.auth.signOut();
+      await recordSecurityEvent("SIGN_IN_DENIED", request, { email: data.user.email, userId: data.user.id, reason: "invalid_role" });
       return authJson({ error: "This account does not have a valid portal role." }, 403);
     }
 
@@ -105,6 +138,7 @@ export async function POST(request: Request) {
         .eq("id", data.user.id).maybeSingle();
       if (profileError || !profile || profile.role !== role || !profile.is_active || profile.archived_at) {
         await supabase.auth.signOut();
+        await recordSecurityEvent("SIGN_IN_DENIED", request, { email: data.user.email, userId: data.user.id, role, reason: "inactive_portal_account" });
         return authJson({ error: "This portal account is inactive or unavailable." }, 403);
       }
     } else {
@@ -112,6 +146,7 @@ export async function POST(request: Request) {
         .from("admin_users").select("id,is_active").eq("id", data.user.id).maybeSingle();
       if (adminError || !adminProfile || !adminProfile.is_active) {
         await supabase.auth.signOut();
+        await recordSecurityEvent("SIGN_IN_DENIED", request, { email: data.user.email, userId: data.user.id, role, reason: "inactive_admin_account" });
         return authJson({ error: "This administrator account is inactive or unavailable." }, 403);
       }
     }
@@ -120,6 +155,7 @@ export async function POST(request: Request) {
       role === "ADMIN" || role === "SUPER_ADMIN" ? "/admin" :
       role === "INVESTOR" ? "/investors/portal" : "/account";
 
+    await recordSecurityEvent("SIGN_IN_SUCCEEDED", request, { email: data.user.email, userId: data.user.id, role });
     return authJson({ success: true, user: { id: data.user.id, email: data.user.email, role }, redirectTo });
   } catch {
     return authJson({ error: "Authentication request failed." }, 500);

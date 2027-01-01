@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   Inbox,
   ShieldCheck,
+  Activity,
   User,
   Landmark,
   PackageCheck,
@@ -73,6 +74,12 @@ const OPERATIONS_NAV: NavItem[] = [
     name: "Audit Ledger",
     href: "/admin/audit",
     icon: ShieldCheck,
+    superAdminOnly: true,
+  },
+  {
+    name: "Security Monitor",
+    href: "/admin/monitoring",
+    icon: Activity,
     superAdminOnly: true,
   },
   {
