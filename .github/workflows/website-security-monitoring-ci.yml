@@ -25,6 +25,105 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  migration-validation:
+    name: Monitoring migrations and database invariants
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: monitoring_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d monitoring_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Bootstrap Supabase-compatible roles and auth schema
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d monitoring_ci -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE anon NOLOGIN;
+          CREATE ROLE authenticated NOLOGIN;
+          CREATE ROLE service_role NOLOGIN;
+          CREATE SCHEMA auth;
+          CREATE TABLE auth.users (id uuid PRIMARY KEY);
+          SQL
+
+      - name: Apply monitoring migrations in timestamp order
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          for migration in \
+            supabase/migrations/20270101090000_security_monitor_events.sql \
+            supabase/migrations/20270101140000_revoke_authenticated_monitor_sequence_access.sql \
+            supabase/migrations/20270101150000_security_monitor_incident_register.sql \
+            supabase/migrations/20270101180000_security_monitor_incident_occurrence_counter.sql \
+            supabase/migrations/20270101190000_security_monitor_actor_event_index.sql \
+            supabase/migrations/20270101200000_security_monitor_session_events.sql
+          do
+            echo "Applying $migration"
+            psql -h localhost -U postgres -d monitoring_ci -v ON_ERROR_STOP=1 -f "$migration"
+          done
+
+      - name: Verify recurrence counter and least-privilege access
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d monitoring_ci -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO public.security_monitor_incidents
+            (fingerprint, title, description, severity, source)
+          VALUES
+            ('ci-fingerprint', 'CI recurrence test', 'Validate recurrence counter behaviour.', 'LOW', 'ci');
+          DO $
+          DECLARE initial_count integer; recurrence_count integer; triage_count integer;
+          BEGIN
+            SELECT occurrence_count INTO initial_count
+              FROM public.security_monitor_incidents WHERE fingerprint = 'ci-fingerprint';
+            IF initial_count <> 1 THEN RAISE EXCEPTION 'Initial occurrence_count should be 1'; END IF;
+
+            UPDATE public.security_monitor_incidents
+              SET last_seen_at = last_seen_at + interval '1 second'
+              WHERE fingerprint = 'ci-fingerprint';
+            SELECT occurrence_count INTO recurrence_count
+              FROM public.security_monitor_incidents WHERE fingerprint = 'ci-fingerprint';
+            IF recurrence_count <> 2 THEN RAISE EXCEPTION 'Recurrence should increment count to 2'; END IF;
+
+            UPDATE public.security_monitor_incidents
+              SET status = 'ACKNOWLEDGED'
+              WHERE fingerprint = 'ci-fingerprint';
+            SELECT occurrence_count INTO triage_count
+              FROM public.security_monitor_incidents WHERE fingerprint = 'ci-fingerprint';
+            IF triage_count <> 2 THEN RAISE EXCEPTION 'Triage update must not increment recurrence count'; END IF;
+          END $;
+
+          DO $
+          BEGIN
+            IF has_table_privilege('anon', 'public.security_monitor_events', 'SELECT')
+              OR has_table_privilege('authenticated', 'public.security_monitor_events', 'INSERT')
+              OR has_table_privilege('anon', 'public.security_monitor_incidents', 'SELECT')
+              OR has_table_privilege('authenticated', 'public.security_monitor_incident_notes', 'INSERT')
+            THEN
+              RAISE EXCEPTION 'Browser role unexpectedly has monitoring table privileges';
+            END IF;
+            IF NOT has_table_privilege('service_role', 'public.security_monitor_events', 'INSERT')
+              OR NOT has_table_privilege('service_role', 'public.security_monitor_incidents', 'UPDATE')
+            THEN
+              RAISE EXCEPTION 'Service role is missing required monitoring privileges';
+            END IF;
+          END $;
+          SQL
+
   validate:
     name: Typecheck, lint and production build
     runs-on: ubuntu-latest
