@@ -216,6 +216,9 @@ jobs:
         run: |
           node -e 'const http=require("node:http");const s=http.createServer((q,r)=>{let b="";q.on("data",x=>b+=x);q.on("end",()=>{try{const m=JSON.parse(b);if(q.method!=="POST"||q.url!=="/emails"||q.headers.authorization!=="Bearer ci-resend-mock-key"||!m.from||!m.to?.length||!m.subject||!m.html||!m.text)throw Error();r.writeHead(200,{"content-type":"application/json"});r.end(JSON.stringify({id:"ci-resend-accepted"}))}catch{r.writeHead(422);r.end("{}")}})});s.listen(4010,"127.0.0.1")' > /tmp/ci-resend.log 2>&1 &
           RESEND_MOCK_PID=$!
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$RUNNER_TEMP/ci-auth-private.pem"
+          export AUTH_ENCRYPTION_PRIVATE_KEY="$(cat "$RUNNER_TEMP/ci-auth-private.pem")"
+          export AUTH_ENCRYPTION_KEY_ID="ci"
           npm run start -- --hostname 127.0.0.1 --port 3000 > /tmp/eden-next.log 2>&1 &
           SERVER_PID=$!
           cleanup() {
@@ -286,9 +289,24 @@ jobs:
             });
             console.log("PASS: temporary staging super-admin provisioned");
 
-            const login = await app("/api/auth/supabase/login", "POST", { email: adminEmail, password });
+            const keyResponse = await fetch(base + "/api/auth/supabase/login", { cache: "no-store" });
+            if (!keyResponse.ok) throw new Error(`Login public-key endpoint failed (HTTP ${keyResponse.status})`);
+            const keyData = await keyResponse.json();
+            const pemBody = keyData.publicKey.replace(/-----BEGIN PUBLIC KEY-----|-----END PUBLIC KEY-----|\\s/g, "");
+            const der = Uint8Array.from(Buffer.from(pemBody, "base64"));
+            const publicKey = await crypto.subtle.importKey("spki", der, { name: "RSA-OAEP", hash: "SHA-256" }, false, ["encrypt"]);
+            const aesKey = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt"]);
+            const iv = crypto.getRandomValues(new Uint8Array(12));
+            const plaintext = new TextEncoder().encode(JSON.stringify({ email: adminEmail, password }));
+            const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, aesKey, plaintext);
+            const rawAesKey = await crypto.subtle.exportKey("raw", aesKey);
+            const encryptedKey = await crypto.subtle.encrypt({ name: "RSA-OAEP" }, publicKey, rawAesKey);
+            const b64 = (value) => Buffer.from(value).toString("base64");
+            const login = await app("/api/auth/supabase/login", "POST", {
+              encryptedKey: b64(encryptedKey), iv: b64(iv), ciphertext: b64(ciphertext), keyId: keyData.keyId
+            });
             if (login.status !== 200 || !login.data.success || !cookie) {
-              throw new Error(`Next.js admin login failed (HTTP ${login.status})`);
+              throw new Error(`Next.js encrypted admin login failed (HTTP ${login.status})`);
             }
             console.log("PASS: Next.js admin login and SSR cookies");
 

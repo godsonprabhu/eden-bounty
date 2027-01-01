@@ -1,38 +1,96 @@
+import { createPrivateKey, createPublicKey, constants, privateDecrypt, createDecipheriv } from "node:crypto";
 import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
-const AUTH_RESPONSE_HEADERS = { "Cache-Control": "no-store, no-cache, must-revalidate, private", Pragma: "no-cache", Expires: "0" };
-const authJson = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: AUTH_RESPONSE_HEADERS });
+export const runtime = "nodejs";
+const AUTH_RESPONSE_HEADERS = {
+  "Cache-Control": "no-store, no-cache, must-revalidate, private",
+  Pragma: "no-cache",
+  Expires: "0",
+};
+const authJson = (body: unknown, status = 200) =>
+  NextResponse.json(body, { status, headers: AUTH_RESPONSE_HEADERS });
+
+function getPrivateKey() {
+  const pem = process.env.AUTH_ENCRYPTION_PRIVATE_KEY?.replace(/\\n/g, "\n");
+  if (!pem) throw new Error("Authentication encryption is not configured.");
+  return createPrivateKey(pem);
+}
+
+function getKeyId() {
+  return process.env.AUTH_ENCRYPTION_KEY_ID || "primary";
+}
+
+export async function GET() {
+  try {
+    const publicKey = createPublicKey(getPrivateKey()).export({
+      type: "spki",
+      format: "pem",
+    }).toString();
+    return authJson({ publicKey, keyId: getKeyId() });
+  } catch {
+    return authJson({ error: "Secure login is temporarily unavailable." }, 503);
+  }
+}
 
 export async function POST(request: Request) {
   if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH !== "true") {
-    return authJson(
-      { error: "Supabase Auth is not enabled in this environment." },
-      503
-    );
+    return authJson({ error: "Supabase Auth is not enabled in this environment." }, 503);
   }
 
   try {
     const body = await request.json();
-    const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
-    const password = typeof body?.password === "string" ? body.password : "";
+    const encryptedKey = typeof body?.encryptedKey === "string" ? body.encryptedKey : "";
+    const iv = typeof body?.iv === "string" ? body.iv : "";
+    const ciphertext = typeof body?.ciphertext === "string" ? body.ciphertext : "";
+    const keyId = typeof body?.keyId === "string" ? body.keyId : "";
 
-    if (!email || !password) {
-      return authJson(
-        { error: "Email and password are required." },
-        400
-      );
+    if (!encryptedKey || !iv || !ciphertext || !keyId) {
+      return authJson({ error: "Encrypted credentials are required." }, 400);
+    }
+    const isBase64 = (value: string) => /^[A-Za-z0-9+/]+={0,2}$/.test(value);
+    if (keyId !== getKeyId() || encryptedKey.length > 1024 ||
+        iv.length !== 16 || ciphertext.length > 4096 ||
+        !isBase64(encryptedKey) || !isBase64(iv) || !isBase64(ciphertext)) {
+      return authJson({ error: "Invalid secure login request." }, 400);
+    }
+
+    let password = "";
+    let email = "";
+    try {
+      const rawAesKey = privateDecrypt({
+        key: getPrivateKey(),
+        padding: constants.RSA_PKCS1_OAEP_PADDING,
+        oaepHash: "sha256",
+      }, Buffer.from(encryptedKey, "base64"));
+      if (rawAesKey.length !== 32) throw new Error("Invalid encryption key");
+      const ivBytes = Buffer.from(iv, "base64");
+      const encryptedBytes = Buffer.from(ciphertext, "base64");
+      if (ivBytes.length !== 12 || encryptedBytes.length <= 16) throw new Error("Invalid encrypted payload");
+      const authTag = encryptedBytes.subarray(encryptedBytes.length - 16);
+      const encryptedBody = encryptedBytes.subarray(0, encryptedBytes.length - 16);
+      const decipher = createDecipheriv("aes-256-gcm", rawAesKey, ivBytes);
+      decipher.setAuthTag(authTag);
+      const decrypted = Buffer.concat([decipher.update(encryptedBody), decipher.final()]);
+      rawAesKey.fill(0);
+      const credentials = JSON.parse(decrypted.toString("utf8"));
+      if (typeof credentials?.email !== "string" || typeof credentials?.password !== "string" ||
+          credentials.email.length > 320 || !credentials.email.trim() ||
+          credentials.password.length < 1 || credentials.password.length > 256) {
+        throw new Error("Invalid credential payload");
+      }
+      email = credentials.email.trim().toLowerCase();
+      password = credentials.password;
+    } catch {
+      return authJson({ error: "Invalid email or password." }, 401);
     }
 
     const supabase = await createSupabaseServerClient();
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    password = "";
+    email = "";
 
-    if (error || !data.user) {
-      return authJson(
-        { error: "Invalid email or password." },
-        401
-      );
-    }
+    if (error || !data.user) return authJson({ error: "Invalid email or password." }, 401);
 
     const role = data.user.app_metadata?.role as string | undefined;
     const allowedRoles = ["ADMIN", "SUPER_ADMIN", "CUSTOMER", "INVESTOR"];
@@ -43,20 +101,15 @@ export async function POST(request: Request) {
 
     if (role === "CUSTOMER" || role === "INVESTOR") {
       const { data: profile, error: profileError } = await supabase
-        .from("portal_users")
-        .select("id,role,is_active,archived_at")
-        .eq("id", data.user.id)
-        .maybeSingle();
+        .from("portal_users").select("id,role,is_active,archived_at")
+        .eq("id", data.user.id).maybeSingle();
       if (profileError || !profile || profile.role !== role || !profile.is_active || profile.archived_at) {
         await supabase.auth.signOut();
         return authJson({ error: "This portal account is inactive or unavailable." }, 403);
       }
     } else {
       const { data: adminProfile, error: adminError } = await supabase
-        .from("admin_users")
-        .select("id,is_active")
-        .eq("id", data.user.id)
-        .maybeSingle();
+        .from("admin_users").select("id,is_active").eq("id", data.user.id).maybeSingle();
       if (adminError || !adminProfile || !adminProfile.is_active) {
         await supabase.auth.signOut();
         return authJson({ error: "This administrator account is inactive or unavailable." }, 403);
@@ -64,25 +117,11 @@ export async function POST(request: Request) {
     }
 
     const redirectTo =
-      role === "ADMIN" || role === "SUPER_ADMIN"
-        ? "/admin"
-        : role === "INVESTOR"
-          ? "/investors/portal"
-          : "/account";
+      role === "ADMIN" || role === "SUPER_ADMIN" ? "/admin" :
+      role === "INVESTOR" ? "/investors/portal" : "/account";
 
-    return authJson({
-      success: true,
-      user: {
-        id: data.user.id,
-        email: data.user.email,
-        role,
-      },
-      redirectTo,
-    });
+    return authJson({ success: true, user: { id: data.user.id, email: data.user.email, role }, redirectTo });
   } catch {
-    return authJson(
-      { error: "Authentication request failed." },
-      500
-    );
+    return authJson({ error: "Authentication request failed." }, 500);
   }
 }

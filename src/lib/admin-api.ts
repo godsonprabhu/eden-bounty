@@ -115,13 +115,66 @@ export async function apiLogin(credentials: LoginCredentials): Promise<{
   redirectTo: string;
 }> {
   if (process.env.NEXT_PUBLIC_USE_SUPABASE_AUTH === "true") {
+    const keyResponse = await fetch("/api/auth/supabase/login", {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+      credentials: "same-origin",
+    });
+    if (!keyResponse.ok) {
+      throw new AdminApiError(keyResponse.status, "Secure login is temporarily unavailable.");
+    }
+    const keyData = await keyResponse.json();
+    if (typeof keyData.publicKey !== "string" || typeof keyData.keyId !== "string") {
+      throw new AdminApiError(503, "Secure login is temporarily unavailable.");
+    }
+
+    const pemBody = keyData.publicKey.replace(/-----BEGIN PUBLIC KEY-----|-----END PUBLIC KEY-----|\s/g, "");
+    const keyBytes = Uint8Array.from(atob(pemBody), (char) => char.charCodeAt(0));
+    const publicKey = await crypto.subtle.importKey(
+      "spki",
+      keyBytes,
+      { name: "RSA-OAEP", hash: "SHA-256" },
+      false,
+      ["encrypt"]
+    );
+    const aesKey = await crypto.subtle.generateKey(
+      { name: "AES-GCM", length: 256 },
+      true,
+      ["encrypt"]
+    );
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const plaintext = new TextEncoder().encode(JSON.stringify({
+      email: credentials.email.trim(),
+      password: credentials.password,
+    }));
+    const encrypted = await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv },
+      aesKey,
+      plaintext
+    );
+    const rawAesKey = await crypto.subtle.exportKey("raw", aesKey);
+    const encryptedKeyBuffer = await crypto.subtle.encrypt(
+      { name: "RSA-OAEP" },
+      publicKey,
+      rawAesKey
+    );
+    const toBase64 = (bytes: Uint8Array) =>
+      btoa(String.fromCharCode(...bytes));
+    const encryptedKey = toBase64(new Uint8Array(encryptedKeyBuffer));
+    const ivBase64 = toBase64(iv);
+    const ciphertext = toBase64(new Uint8Array(encrypted));
+
     const res = await fetch("/api/auth/supabase/login", {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       credentials: "include",
+      cache: "no-store",
       body: JSON.stringify({
-        email: credentials.email.trim(),
-        password: credentials.password,
+        encryptedKey,
+        iv: ivBase64,
+        ciphertext,
+        keyId: keyData.keyId,
       }),
     });
     const data = await res.json().catch(() => ({}));
