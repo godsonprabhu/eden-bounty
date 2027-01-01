@@ -27,7 +27,7 @@ export default function IncidentManagement() {
   const [notes, setNotes] = useState<Note[]>([]);
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false);\n  const [reportPeriod, setReportPeriod] = useState<"24h" | "7d" | "30d">("7d");
 
   const load = useCallback(async () => {
     setBusy(true);
@@ -89,7 +89,7 @@ export default function IncidentManagement() {
           <h2 id="incident-register-title" className="flex items-center gap-2 text-sm font-semibold text-ink"><ShieldCheck className="h-4 w-4 text-brand" /> Security incident register</h2>
           <p className="mt-1 text-[11px] text-ink-subtle">Persistent incidents, triage status and investigation notes. Restricted to Super Administrators.</p>
         </div>
-        <button type="button" onClick={() => void load()} disabled={busy} className="inline-flex items-center gap-2 border border-line-strong px-3 py-2 text-xs text-ink disabled:opacity-50"><RefreshCw className={`h-3.5 w-3.5 ${busy ? "animate-spin" : ""}`} /> Refresh incidents</button>
+        <div className="flex flex-wrap items-center gap-2"><select aria-label="Report period" value={reportPeriod} onChange={(event) => setReportPeriod(event.target.value as "24h" | "7d" | "30d")} className="border border-line-strong bg-panel px-2 py-2 text-xs text-ink"><option value="24h">24 hours</option><option value="7d">7 days</option><option value="30d">30 days</option></select><a href={`/api/admin/monitoring/report?period=${reportPeriod}`} className="inline-flex items-center gap-2 border border-brand/50 bg-brand-soft px-3 py-2 text-xs font-semibold text-brand">Download report (CSV)</a><button type="button" onClick={() => void load()} disabled={busy} className="inline-flex items-center gap-2 border border-line-strong px-3 py-2 text-xs text-ink disabled:opacity-50"><RefreshCw className={`h-3.5 w-3.5 ${busy ? "animate-spin" : ""}`} /> Refresh incidents</button></div>
       </div>
       {error && <p role="alert" className="rounded border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200"><AlertTriangle className="mr-2 inline h-4 w-4" />{error}</p>}
       {!error && incidents.length === 0 && <p className="py-5 text-center text-xs text-ink-subtle">No incidents have been recorded. This does not mean external provider or infrastructure threats are being detected; those integrations are separate work.</p>}
