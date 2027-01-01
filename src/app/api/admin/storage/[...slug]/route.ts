@@ -16,6 +16,31 @@ function sanitizeFilename(name: string): string {
   return name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120);
 }
 
+async function recordStorageSecurityEvent(
+  actorId: string,
+  actorEmail: string | undefined,
+  eventType: "STORAGE_OBJECT_DOWNLOADED" | "STORAGE_OBJECT_UPLOADED" | "STORAGE_OBJECT_DELETED",
+  objectPath: string,
+  metadata: Record<string, unknown> = {},
+) {
+  try {
+    const admin = createSupabaseAdminClient();
+    await admin.from("security_monitor_events").insert({
+      event_type: eventType,
+      actor_id: actorId,
+      actor_email: actorEmail ?? null,
+      role: "ADMIN",
+      metadata: {
+        bucket: PRIVATE_BUCKET,
+        object_path: objectPath,
+        ...metadata,
+      },
+    });
+  } catch {
+    // Storage operations must not expose object metadata or secrets through errors.
+  }
+}
+
 function getExtension(name: string): string {
   const idx = name.lastIndexOf(".");
   return idx >= 0 ? name.slice(idx).toLowerCase() : "";
@@ -37,7 +62,8 @@ export async function GET(_request: Request, context: { params: Promise<{ slug: 
     return NextResponse.json({ detail: "File not found or unable to sign URL." }, { status: 404 });
   }
 
-  return NextResponse.redirect(data.signedUrl);
+  await recordStorageSecurityEvent(auth.user.id, auth.user.email, "STORAGE_OBJECT_DOWNLOADED", objectPath, { signed_url_ttl_seconds: 60 });
+  return NextResponse.redirect(data.signedUrl, { headers: { "Cache-Control": "no-store, private" } });
 }
 
 export async function POST(request: Request, context: { params: Promise<{ slug: string[] }> }) {
@@ -79,7 +105,8 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     return NextResponse.json({ detail: error.message }, { status: 500 });
   }
 
-  return NextResponse.json({ path: storagePath, size: file.size, contentType: file.type }, { status: 201 });
+  await recordStorageSecurityEvent(auth.user.id, auth.user.email, "STORAGE_OBJECT_UPLOADED", storagePath, { size_bytes: file.size, content_type: file.type });
+  return NextResponse.json({ path: storagePath, size: file.size, contentType: file.type }, { status: 201, headers: { "Cache-Control": "no-store, private" } });
 }
 
 export async function DELETE(_request: Request, context: { params: Promise<{ slug: string[] }> }) {
@@ -98,5 +125,6 @@ export async function DELETE(_request: Request, context: { params: Promise<{ slu
     return NextResponse.json({ detail: error.message }, { status: 500 });
   }
 
-  return NextResponse.json({ success: true });
+  await recordStorageSecurityEvent(auth.user.id, auth.user.email, "STORAGE_OBJECT_DELETED", objectPath);
+  return NextResponse.json({ success: true }, { headers: { "Cache-Control": "no-store, private" } });
 }
