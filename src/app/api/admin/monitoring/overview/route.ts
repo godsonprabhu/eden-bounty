@@ -45,31 +45,14 @@ export async function GET(request: Request) {
 
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const admin = createSupabaseAdminClient();
-  const [eventsResult, failedResult, adminLoginResult, portalLoginResult] = await Promise.all([
-    admin
-      .from("audit_logs")
-      .select("id,timestamp,actor_email,action,entity_table,new_state")
-      .gte("timestamp", since)
-      .order("timestamp", { ascending: false })
-      .limit(50),
-    admin
-      .from("audit_logs")
-      .select("id", { count: "exact", head: true })
-      .gte("timestamp", since)
-      .eq("action", "SIGN_IN_FAILED"),
-    admin
-      .from("audit_logs")
-      .select("id", { count: "exact", head: true })
-      .gte("timestamp", since)
-      .eq("action", "ADMIN_LOGIN"),
-    admin
-      .from("audit_logs")
-      .select("id", { count: "exact", head: true })
-      .gte("timestamp", since)
-      .like("action", "PORTAL_LOGIN_%"),
-  ]);
+  const eventsResult = await admin
+    .from("audit_logs")
+    .select("id,timestamp,actor_email,action,entity_table,new_state")
+    .gte("timestamp", since)
+    .order("timestamp", { ascending: false })
+    .limit(50);
 
-  if (eventsResult.error || failedResult.error || adminLoginResult.error || portalLoginResult.error) {
+  if (eventsResult.error) {
     return NextResponse.json(
       { detail: "Monitoring data is temporarily unavailable." },
       { status: 503, headers: noStore },
@@ -91,8 +74,6 @@ export async function GET(request: Request) {
     };
   });
 
-  const failedSignIns = failedResult.count ?? 0;
-  const successfulSignIns = (adminLoginResult.count ?? 0) + (portalLoginResult.count ?? 0);
 
   return NextResponse.json({
     generatedAt: new Date().toISOString(),
@@ -100,8 +81,7 @@ export async function GET(request: Request) {
     databaseAuditAccess: "available",
     windowHours: 24,
     metrics: {
-      failedSignIns,
-      successfulSignIns,
+      signInMetrics: "not_instrumented",
       eventsObserved: eventsResult.data?.length ?? 0,
     },
     events,
