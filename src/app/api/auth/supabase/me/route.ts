@@ -5,8 +5,10 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 const noStore = { "Cache-Control": "no-store, private" };
 
-async function recordExpiredSession(
+async function recordSessionFailure(
+  eventType: "SESSION_EXPIRED" | "SESSION_REFRESH_FAILED",
   session: { access_token: string; user?: { id?: string; email?: string }; expires_at?: number } | null,
+  reason: string,
 ) {
   try {
     const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -15,18 +17,18 @@ async function recordExpiredSession(
       : null;
     const admin = createSupabaseAdminClient();
     await admin.from("security_monitor_events").insert({
-      event_type: "SESSION_EXPIRED",
+      event_type: eventType,
       actor_id: session?.user?.id ?? null,
       actor_email: session?.user?.email ?? null,
       session_fingerprint: sessionFingerprint,
       metadata: {
         detection: "authenticated_session_validation",
-        reason: "provider_reported_expiry",
+        reason,
         correlation: sessionFingerprint ? "fingerprint_available" : "fingerprint_unavailable",
       },
     });
   } catch {
-    // Expiry telemetry must never change the authentication response.
+    // Telemetry must never change the authentication response.
   }
 }
 
@@ -46,7 +48,27 @@ export async function GET() {
       errorCode === "session_expired" ||
       errorMessage.includes("jwt expired") ||
       errorMessage.includes("token has expired");
-    if (providerConfirmedExpiry) await recordExpiredSession(preValidationSession);
+    if (providerConfirmedExpiry) {
+      await recordSessionFailure("SESSION_EXPIRED", preValidationSession, "provider_reported_expiry");
+    } else {
+      const refreshFailureCodes = new Set([
+        "refresh_token_not_found",
+        "invalid_refresh_token",
+        "refresh_token_already_used",
+        "session_not_found",
+      ]);
+      const providerConfirmedRefreshFailure =
+        refreshFailureCodes.has(errorCode) ||
+        (errorMessage.includes("refresh token") && (
+          errorMessage.includes("invalid") ||
+          errorMessage.includes("expired") ||
+          errorMessage.includes("already used") ||
+          errorMessage.includes("not found")
+        ));
+      if (providerConfirmedRefreshFailure) {
+        await recordSessionFailure("SESSION_REFRESH_FAILED", preValidationSession, "provider_reported_refresh_failure");
+      }
+    }
     return NextResponse.json(
       { error: "Not authenticated." },
       { status: 401, headers: noStore },
