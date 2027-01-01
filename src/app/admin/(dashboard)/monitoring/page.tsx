@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import IncidentManagement from "@/components/admin/monitoring/IncidentManagement";
 import { Activity, AlertTriangle, CheckCircle2, CircleHelp, RefreshCw, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
 
 type MonitoringEvent = {
@@ -195,6 +196,8 @@ export default function MonitoringPage() {
           </div>
         )}
       </section>
+
+      <IncidentManagement />
 
       <p className="text-[10px] text-ink-subtle">
         Last dashboard refresh: {lastRefresh ? formatTime(lastRefresh) : "Not yet refreshed"}. Refresh interval: 60 seconds while this page remains open.
