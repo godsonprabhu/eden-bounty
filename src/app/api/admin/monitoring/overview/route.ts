@@ -129,6 +129,7 @@ export async function GET(request: Request) {
       sessionsCreated: securityEvents.filter((event) => event.action === "SESSION_CREATED").length,
       sessionsLoggedOut: securityEvents.filter((event) => event.action === "SESSION_LOGOUT").length,
       sessionRevocationsRecorded: securityEvents.filter((event) => event.action === "SESSION_REVOKED").length,
+      accountAccessBlocks: securityEvents.filter((event) => event.action === "ACCOUNT_ACCESS_BLOCKED").length,
       sessionExpirationsRecorded: securityEvents.filter((event) => event.action === "SESSION_EXPIRED").length,
       sessionRefreshFailures: securityEvents.filter((event) => event.action === "SESSION_REFRESH_FAILED").length,
       eventsObserved: events.length,
