@@ -7,26 +7,24 @@ export const dynamic = "force-dynamic";
 
 const noStore = { "Cache-Control": "no-store, private" };
 
+type MonitoringEvent = {
+  id: number;
+  timestamp: string;
+  actor: string;
+  action: string;
+  entity: string;
+  reason: string | null;
+  portal: string | null;
+};
+
 export async function GET(request: Request) {
   const auth = await requireAdminUser();
   if ("error" in auth) return auth.error;
   if (auth.user.app_metadata?.role !== "SUPER_ADMIN") {
-    const securityEvents = (securityResult.data ?? []).map((row) => ({
-    id: -row.id,
-    timestamp: row.occurred_at,
-    actor: row.actor_email ?? "Unknown account",
-    action: row.event_type,
-    entity: "authentication",
-    reason: row.metadata && typeof row.metadata === "object" && typeof (row.metadata as Record<string, unknown>).reason === "string"
-      ? (row.metadata as Record<string, unknown>).reason as string : null,
-    portal: row.role ?? null,
-  }));
-  const events = [...securityEvents, ...auditEvents].sort((a, b) => b.timestamp.localeCompare(a.timestamp)).slice(0, 100);
-
-  return NextResponse.json({ detail: "Super administrator access required." }, {
-      status: 403,
-      headers: noStore,
-    });
+    return NextResponse.json(
+      { detail: "Super administrator access required." },
+      { status: 403, headers: noStore },
+    );
   }
 
   const healthUrl = new URL("/api/health", request.url);
@@ -57,19 +55,20 @@ export async function GET(request: Request) {
 
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const admin = createSupabaseAdminClient();
-  const eventsResult = await admin
-    .from("audit_logs")
-    .select("id,timestamp,actor_email,action,entity_table,new_state")
-    .gte("timestamp", since)
-    .order("timestamp", { ascending: false })
-    .limit(50);
-
-  const securityResult = await admin
-    .from("security_monitor_events")
-    .select("id,occurred_at,actor_email,event_type,role,metadata")
-    .gte("occurred_at", since)
-    .order("occurred_at", { ascending: false })
-    .limit(100);
+  const [auditResult, securityResult] = await Promise.all([
+    admin
+      .from("audit_logs")
+      .select("id,timestamp,actor_email,action,entity_table,new_state")
+      .gte("timestamp", since)
+      .order("timestamp", { ascending: false })
+      .limit(50),
+    admin
+      .from("security_monitor_events")
+      .select("id,occurred_at,actor_email,event_type,role,metadata")
+      .gte("occurred_at", since)
+      .order("occurred_at", { ascending: false })
+      .limit(100),
+  ]);
 
   if (securityResult.error) {
     return NextResponse.json(
@@ -77,15 +76,14 @@ export async function GET(request: Request) {
       { status: 503, headers: noStore },
     );
   }
-
-  if (eventsResult.error) {
+  if (auditResult.error) {
     return NextResponse.json(
       { detail: "Monitoring data is temporarily unavailable." },
       { status: 503, headers: noStore },
     );
   }
 
-  const auditEvents = (eventsResult.data ?? []).map((row) => {
+  const auditEvents: MonitoringEvent[] = (auditResult.data ?? []).map((row) => {
     const state = row.new_state && typeof row.new_state === "object"
       ? row.new_state as Record<string, unknown>
       : {};
@@ -100,6 +98,24 @@ export async function GET(request: Request) {
     };
   });
 
+  const securityEvents: MonitoringEvent[] = (securityResult.data ?? []).map((row) => {
+    const metadata = row.metadata && typeof row.metadata === "object"
+      ? row.metadata as Record<string, unknown>
+      : {};
+    return {
+      id: -row.id,
+      timestamp: row.occurred_at,
+      actor: row.actor_email ?? "Unknown account",
+      action: row.event_type,
+      entity: "authentication",
+      reason: typeof metadata.reason === "string" ? metadata.reason : null,
+      portal: row.role ?? null,
+    };
+  });
+
+  const events = [...securityEvents, ...auditEvents]
+    .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+    .slice(0, 100);
 
   return NextResponse.json({
     generatedAt: new Date().toISOString(),
