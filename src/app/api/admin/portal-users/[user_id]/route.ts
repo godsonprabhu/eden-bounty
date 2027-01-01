@@ -161,7 +161,7 @@ export async function PATCH(request: Request, context: Context) {
 
     if (is_active === false) {
       const { error: monitoringError } = await admin.from("security_monitor_events").insert({
-        event_type: "SESSION_REVOKED",
+        event_type: "ACCOUNT_ACCESS_BLOCKED",
         actor_id: user_id,
         actor_email: current.email,
         role: role ?? current.role,
