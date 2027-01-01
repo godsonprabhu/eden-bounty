@@ -105,7 +105,7 @@ jobs:
 
 
       - name: Send critical failure email
-        if: failure() && env.RESEND_API_KEY != '' && env.ALERT_EMAIL != '' && env.FROM_EMAIL != ''
+        if: ${{ failure() && env.RESEND_API_KEY != '' && env.ALERT_EMAIL != '' && env.FROM_EMAIL != '' }}
         run: |
           set -euo pipefail
           payload="$(jq -n --arg from "$FROM_EMAIL" --arg to "$ALERT_EMAIL" \
@@ -120,7 +120,7 @@ jobs:
             --data "$payload" >/dev/null
 
       - name: Send recovery email
-        if: success() && env.RESEND_API_KEY != '' && env.ALERT_EMAIL != '' && env.FROM_EMAIL != ''
+        if: ${{ success() && env.RESEND_API_KEY != '' && env.ALERT_EMAIL != '' && env.FROM_EMAIL != '' }}
         env:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           ALERT_EMAIL: ${{ secrets.MONITOR_ALERT_EMAIL }}
