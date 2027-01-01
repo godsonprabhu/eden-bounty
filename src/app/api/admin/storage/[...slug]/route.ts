@@ -37,7 +37,13 @@ export async function GET(_request: Request, context: { params: Promise<{ slug: 
     return NextResponse.json({ detail: "File not found or unable to sign URL." }, { status: 404 });
   }
 
-  return NextResponse.redirect(data.signedUrl);
+  return NextResponse.redirect(data.signedUrl, {
+    headers: {
+      "Cache-Control": "private, no-store, max-age=0",
+      Pragma: "no-cache",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
 }
 
 export async function POST(request: Request, context: { params: Promise<{ slug: string[] }> }) {
