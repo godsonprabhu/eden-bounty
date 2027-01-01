@@ -1,12 +1,46 @@
+import { createHmac } from "node:crypto";
 import { NextResponse } from "next/server";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+
+const noStore = { "Cache-Control": "no-store, private" };
+
+async function recordExpiredSession() {
+  try {
+    const supabase = await createSupabaseServerClient();
+    const { data: { session } } = await supabase.auth.getSession();
+    const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const sessionFingerprint = key && session?.access_token
+      ? createHmac("sha256", key).update(session.access_token).digest("hex")
+      : null;
+    const admin = createSupabaseAdminClient();
+    await admin.from("security_monitor_events").insert({
+      event_type: "SESSION_EXPIRED",
+      session_fingerprint: sessionFingerprint,
+      metadata: { detection: "authenticated_session_validation", reason: "provider_reported_expiry" },
+    });
+  } catch {
+    // Expiry telemetry must never change the authentication response.
+  }
+}
 
 export async function GET() {
   const supabase = await createSupabaseServerClient();
   const { data: { user }, error } = await supabase.auth.getUser();
 
   if (error || !user) {
-    return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
+    const errorCode = typeof error?.code === "string" ? error.code.toLowerCase() : "";
+    const errorMessage = typeof error?.message === "string" ? error.message.toLowerCase() : "";
+    const providerConfirmedExpiry =
+      errorCode.includes("expired") ||
+      errorCode === "session_expired" ||
+      errorMessage.includes("jwt expired") ||
+      errorMessage.includes("token has expired");
+    if (providerConfirmedExpiry) await recordExpiredSession();
+    return NextResponse.json(
+      { error: "Not authenticated." },
+      { status: 401, headers: noStore },
+    );
   }
 
   const role = user.app_metadata?.role as string | undefined;
@@ -18,7 +52,7 @@ export async function GET() {
       .maybeSingle();
     if (profileError || !profile || profile.role !== role || !profile.is_active || profile.archived_at) {
       await supabase.auth.signOut();
-      return NextResponse.json({ error: "Portal account inactive or unavailable." }, { status: 403 });
+      return NextResponse.json({ error: "Portal account inactive or unavailable." }, { status: 403, headers: noStore });
     }
     return NextResponse.json({ user: { ...profile, role } }, { headers: { "Cache-Control": "no-store" } });
   }
@@ -28,11 +62,11 @@ export async function GET() {
       .from("admin_users").select("id,email,first_name,last_name,is_active").eq("id", user.id).maybeSingle();
     if (adminError || !adminProfile || !adminProfile.is_active) {
       await supabase.auth.signOut();
-      return NextResponse.json({ error: "Administrator account inactive or unavailable." }, { status: 403 });
+      return NextResponse.json({ error: "Administrator account inactive or unavailable." }, { status: 403, headers: noStore });
     }
     return NextResponse.json({ user: { id: user.id, email: user.email, role } }, { headers: { "Cache-Control": "no-store" } });
   }
 
   await supabase.auth.signOut();
-  return NextResponse.json({ error: "Account role is invalid." }, { status: 403 });
+  return NextResponse.json({ error: "Account role is invalid." }, { status: 403, headers: noStore });
 }
