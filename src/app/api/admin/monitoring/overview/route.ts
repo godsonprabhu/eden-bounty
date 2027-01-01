@@ -117,10 +117,28 @@ export async function GET(request: Request) {
     .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
     .slice(0, 100);
 
+  // audit_logs records application-level mutations, not every SQL statement.
+  // Keep this explicitly labelled so the dashboard does not imply pgAudit coverage.
+  const auditRows = auditResult.data ?? [];
+  const databaseActivity = {
+    applicationMutationsObserved: auditRows.length,
+    createOperations: auditRows.filter((row) => /create|insert|add/i.test(row.action)).length,
+    updateOperations: auditRows.filter((row) => /update|change|modify/i.test(row.action)).length,
+    deleteOperations: auditRows.filter((row) => /delete|remove|archive/i.test(row.action)).length,
+    sensitiveEntityOperations: auditRows.filter((row) =>
+      /admin_users|portal_users|investments|investor_dividends|investor_documents|orders|enquiries/i.test(row.entity_table),
+    ).length,
+    distinctActors: new Set(auditRows.map((row) => row.actor_email).filter(Boolean)).size,
+    distinctEntities: new Set(auditRows.map((row) => row.entity_table).filter(Boolean)).size,
+    source: "application_audit_logs",
+    coverageNote: "Application-recorded mutations only; direct SQL, provider activity and uninstrumented reads are not covered.",
+  };
+
   return NextResponse.json({
     generatedAt: new Date().toISOString(),
     application,
     databaseAuditAccess: "available",
+    databaseActivity,
     windowHours: 24,
     metrics: {
       successfulSignIns: securityEvents.filter((event) => event.action === "SIGN_IN_SUCCEEDED").length,
@@ -147,6 +165,9 @@ export async function GET(request: Request) {
     coverage: {
       applicationHealth: true,
       recordedApplicationAuditEvents: true,
+      applicationDatabaseMutations: true,
+      directDatabaseQueryAudit: false,
+      databaseReadAccessTelemetry: false,
       providerAuthLogs: false,
       applicationAuthEvents: true,
       sessionCreationAndLogoutEvents: true,
