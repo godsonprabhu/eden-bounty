@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAdminUser } from "@/lib/admin-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { getSupabaseProviderLogSummary } from "@/lib/security/supabase-provider-logs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -113,6 +114,8 @@ export async function GET(request: Request) {
     };
   });
 
+  const providerLogs = await getSupabaseProviderLogSummary();
+
   const events = [...securityEvents, ...auditEvents]
     .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
     .slice(0, 100);
@@ -139,6 +142,7 @@ export async function GET(request: Request) {
     application,
     databaseAuditAccess: "available",
     databaseActivity,
+    providerLogs,
     windowHours: 24,
     metrics: {
       successfulSignIns: securityEvents.filter((event) => event.action === "SIGN_IN_SUCCEEDED").length,
@@ -168,7 +172,10 @@ export async function GET(request: Request) {
       applicationDatabaseMutations: true,
       directDatabaseQueryAudit: false,
       databaseReadAccessTelemetry: false,
-      providerAuthLogs: false,
+      providerAuthLogs: providerLogs.status === "available",
+      providerDatabaseLogs: providerLogs.status === "available",
+      providerStorageLogs: providerLogs.status === "available",
+      providerApiGatewayLogs: providerLogs.status === "available",
       applicationAuthEvents: true,
       sessionCreationAndLogoutEvents: true,
       sessionExpiryAndRevocationEvents: false,
