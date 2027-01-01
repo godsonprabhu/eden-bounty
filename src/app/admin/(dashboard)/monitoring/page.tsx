@@ -18,12 +18,15 @@ type MonitoringData = {
   application: { status: string; database?: string; timestamp?: string };
   databaseAuditAccess: string;
   windowHours: number;
-  metrics: { successfulSignIns: number; failedSignIns: number; deniedSignIns: number; eventsObserved: number };
+  metrics: { successfulSignIns: number; failedSignIns: number; deniedSignIns: number; sessionsStarted?: number; sessionsSignedOut?: number; sessionsWithRecordedExpiry?: number; eventsObserved: number };
   events: MonitoringEvent[];
   coverage: {
     applicationHealth: boolean;
     recordedApplicationAuditEvents: boolean;
     providerAuthLogs: boolean;
+    applicationAuthEvents?: boolean;
+    sessionStartAndSignOutEvents?: boolean;
+    verifiedSessionExpiryEvents?: boolean;
     infrastructureLogs: boolean;
     dataExfiltrationDetection: boolean;
   };
@@ -137,6 +140,48 @@ export default function MonitoringPage() {
           <p className="mt-3 text-2xl font-semibold text-ink">{data?.metrics.successfulSignIns ?? "—"}</p>
           <p className="mt-1 text-[11px] text-ink-subtle">Application-recorded successful sign-ins · 24 hours</p>
         </article>
+      </section>
+
+      <section className="grid gap-3 sm:grid-cols-3" aria-label="Session lifecycle metrics">
+        <article className="rounded-[2px] border border-line eb-glass p-4">
+          <p className="text-xs text-ink-subtle">Sessions started · 24 hours</p>
+          <p className="mt-3 text-2xl font-semibold text-ink">{data?.metrics.sessionsStarted ?? "—"}</p>
+          <p className="mt-1 text-[11px] text-ink-subtle">Recorded after successful application login</p>
+        </article>
+        <article className="rounded-[2px] border border-line eb-glass p-4">
+          <p className="text-xs text-ink-subtle">Explicit sign-outs · 24 hours</p>
+          <p className="mt-3 text-2xl font-semibold text-ink">{data?.metrics.sessionsSignedOut ?? "—"}</p>
+          <p className="mt-1 text-[11px] text-ink-subtle">User-triggered logout events recorded</p>
+        </article>
+        <article className="rounded-[2px] border border-line eb-glass p-4">
+          <p className="text-xs text-ink-subtle">Sessions with expiry metadata · 24 hours</p>
+          <p className="mt-3 text-2xl font-semibold text-ink">{data?.metrics.sessionsWithRecordedExpiry ?? "—"}</p>
+          <p className="mt-1 text-[11px] text-ink-subtle">Expected expiry timestamp, not verified expiry</p>
+        </article>
+      </section>
+
+      <section className="rounded-[2px] border border-line eb-glass p-4">
+        <h2 className="text-sm font-semibold text-ink">Detection coverage</h2>
+        <p className="mt-1 text-xs text-ink-subtle">Coverage is explicitly separated from capabilities that are not connected or verified.</p>
+        <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {[
+            ["Website health", data?.coverage.applicationHealth],
+            ["Application audit events", data?.coverage.recordedApplicationAuditEvents],
+            ["Application sign-in events", data?.coverage.applicationAuthEvents],
+            ["Session start and sign-out", data?.coverage.sessionStartAndSignOutEvents],
+            ["Verified session expiry", data?.coverage.verifiedSessionExpiryEvents],
+            ["Supabase provider Auth logs", data?.coverage.providerAuthLogs],
+            ["Infrastructure logs", data?.coverage.infrastructureLogs],
+            ["Data-exfiltration detection", data?.coverage.dataExfiltrationDetection],
+          ].map(([label, enabled]) => (
+            <div key={String(label)} className="flex items-center justify-between gap-3 rounded-[2px] border border-line bg-panel-2 px-3 py-2 text-xs">
+              <span className="text-ink-muted">{label}</span>
+              <span className={enabled === true ? "font-semibold text-emerald-400" : "font-semibold text-amber-400"}>
+                {enabled === true ? "Connected" : "Not connected"}
+              </span>
+            </div>
+          ))}
+        </div>
       </section>
 
       <section className="rounded-[2px] border border-amber-500/40 bg-amber-500/5 p-4">
