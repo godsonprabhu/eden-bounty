@@ -70,17 +70,36 @@ jobs:
             supabase/migrations/20270101150000_security_monitor_incident_register.sql \
             supabase/migrations/20270101180000_security_monitor_incident_occurrence_counter.sql \
             supabase/migrations/20270101190000_security_monitor_actor_event_index.sql \
-            supabase/migrations/20270101200000_security_monitor_session_events.sql
+            supabase/migrations/20270101200000_security_monitor_session_events.sql \\
+            supabase/migrations/20270101210000_security_monitor_session_event_types.sql
           do
             echo "Applying $migration"
             psql -h localhost -U postgres -d monitoring_ci -v ON_ERROR_STOP=1 -f "$migration"
           done
 
       - name: Verify recurrence counter and least-privilege access
+        # The session schema must accept the event types emitted by auth routes.
         env:
           PGPASSWORD: postgres
         run: |
           psql -h localhost -U postgres -d monitoring_ci -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO public.security_monitor_events
+            (event_type, session_fingerprint, metadata)
+          VALUES
+            ('SESSION_CREATED', 'ci-session-fingerprint', '{"expires_at": 1893456000}'::jsonb),
+            ('SESSION_LOGOUT', 'ci-session-fingerprint', '{}'::jsonb),
+            ('SESSION_EXPIRED', 'ci-session-fingerprint', '{}'::jsonb);
+          DO $body$
+          DECLARE session_events integer;
+          BEGIN
+            SELECT count(*) INTO session_events
+              FROM public.security_monitor_events
+              WHERE session_fingerprint = 'ci-session-fingerprint';
+            IF session_events <> 3 THEN
+              RAISE EXCEPTION 'Expected three session lifecycle events, got %', session_events;
+            END IF;
+          END $body$;
+
           INSERT INTO public.security_monitor_incidents
             (fingerprint, title, description, severity, source)
           VALUES
