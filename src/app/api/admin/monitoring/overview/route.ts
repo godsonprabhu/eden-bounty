@@ -11,7 +11,19 @@ export async function GET(request: Request) {
   const auth = await requireAdminUser();
   if ("error" in auth) return auth.error;
   if (auth.user.app_metadata?.role !== "SUPER_ADMIN") {
-    return NextResponse.json({ detail: "Super administrator access required." }, {
+    const securityEvents = (securityResult.data ?? []).map((row) => ({
+    id: -row.id,
+    timestamp: row.occurred_at,
+    actor: row.actor_email ?? "Unknown account",
+    action: row.event_type,
+    entity: "authentication",
+    reason: row.metadata && typeof row.metadata === "object" && typeof (row.metadata as Record<string, unknown>).reason === "string"
+      ? (row.metadata as Record<string, unknown>).reason as string : null,
+    portal: row.role ?? null,
+  }));
+  const events = [...securityEvents, ...auditEvents].sort((a, b) => b.timestamp.localeCompare(a.timestamp)).slice(0, 100);
+
+  return NextResponse.json({ detail: "Super administrator access required." }, {
       status: 403,
       headers: noStore,
     });
@@ -52,6 +64,20 @@ export async function GET(request: Request) {
     .order("timestamp", { ascending: false })
     .limit(50);
 
+  const securityResult = await admin
+    .from("security_monitor_events")
+    .select("id,occurred_at,actor_email,event_type,role,metadata")
+    .gte("occurred_at", since)
+    .order("occurred_at", { ascending: false })
+    .limit(100);
+
+  if (securityResult.error) {
+    return NextResponse.json(
+      { detail: "Security monitoring data is temporarily unavailable. Apply the monitoring migration first." },
+      { status: 503, headers: noStore },
+    );
+  }
+
   if (eventsResult.error) {
     return NextResponse.json(
       { detail: "Monitoring data is temporarily unavailable." },
@@ -59,7 +85,7 @@ export async function GET(request: Request) {
     );
   }
 
-  const events = (eventsResult.data ?? []).map((row) => {
+  const auditEvents = (eventsResult.data ?? []).map((row) => {
     const state = row.new_state && typeof row.new_state === "object"
       ? row.new_state as Record<string, unknown>
       : {};
@@ -81,14 +107,16 @@ export async function GET(request: Request) {
     databaseAuditAccess: "available",
     windowHours: 24,
     metrics: {
-      signInMetrics: "not_instrumented",
-      eventsObserved: eventsResult.data?.length ?? 0,
+      successfulSignIns: securityEvents.filter((event) => event.action === "SIGN_IN_SUCCEEDED").length,
+      failedSignIns: securityEvents.filter((event) => event.action === "SIGN_IN_FAILED").length,
+      deniedSignIns: securityEvents.filter((event) => event.action === "SIGN_IN_DENIED").length,
+      eventsObserved: events.length,
     },
     events,
     coverage: {
       applicationHealth: true,
       recordedApplicationAuditEvents: true,
-      providerAuthLogs: false,
+      providerAuthLogs: false,\n      applicationAuthEvents: true,
       infrastructureLogs: false,
       dataExfiltrationDetection: false,
     },
