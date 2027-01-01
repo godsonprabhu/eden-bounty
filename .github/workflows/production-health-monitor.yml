@@ -119,28 +119,13 @@ jobs:
             -H "Content-Type: application/json" \
             --data "$payload" >/dev/null
 
-      - name: Send recovery email
-        if: success() && env.RESEND_API_KEY != '' && env.ALERT_EMAIL != '' && env.FROM_EMAIL != ''
+      - name: Close recovered incident issue
+        if: success()
+        uses: actions/github-script@v7
         env:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           ALERT_EMAIL: ${{ secrets.MONITOR_ALERT_EMAIL }}
           FROM_EMAIL: ${{ secrets.RESEND_FROM_EMAIL }}
-        run: |
-          set -euo pipefail
-          payload="$(jq -n --arg from "$FROM_EMAIL" --arg to "$ALERT_EMAIL" \
-            --arg subject "Eden Bounty production monitoring recovered" \
-            --arg body "The latest production health and deployment checks passed. Review GitHub Actions run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
-            '{from:$from,to:[$to],subject:$subject,text:$body}')"
-          curl --silent --show-error --fail \
-            --connect-timeout 10 --max-time 20 \
-            -X POST https://api.resend.com/emails \
-            -H "Authorization: Bearer $RESEND_API_KEY" \
-            -H "Content-Type: application/json" \
-            --data "$payload" >/dev/null
-
-      - name: Close recovered incident issue
-        if: success()
-        uses: actions/github-script@v7
         with:
           script: |
             const title = "[MONITOR] Production health check failed";
@@ -149,7 +134,34 @@ jobs:
               owner, repo, state: "open", per_page: 100
             });
             const existing = open.data.find(issue => issue.title === title);
+
+            // Send a recovery notification only when an open incident exists.
+            // Healthy scheduled checks without an incident remain silent.
             if (existing) {
+              const apiKey = process.env.RESEND_API_KEY;
+              const alertEmail = process.env.ALERT_EMAIL;
+              const fromEmail = process.env.FROM_EMAIL;
+
+              if (apiKey && alertEmail && fromEmail) {
+                const response = await fetch("https://api.resend.com/emails", {
+                  method: "POST",
+                  headers: {
+                    Authorization: `Bearer ${apiKey}`,
+                    "Content-Type": "application/json"
+                  },
+                  body: JSON.stringify({
+                    from: fromEmail,
+                    to: [alertEmail],
+                    subject: "Eden Bounty production monitoring recovered",
+                    text: "Production health and deployment checks recovered. Review GitHub Actions run: " +
+                      context.serverUrl + "/" + owner + "/" + repo + "/actions/runs/" + context.runId
+                  })
+                });
+                if (!response.ok) {
+                  throw new Error("Recovery email provider returned HTTP " + response.status);
+                }
+              }
+
               await github.rest.issues.createComment({
                 owner, repo, issue_number: existing.number,
                 body: "Production health check has recovered at " + new Date().toISOString() +
