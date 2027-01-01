@@ -168,6 +168,9 @@ jobs:
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-not-a-secret
           NEXT_PUBLIC_USE_SUPABASE_AUTH: "true"
 
+      - name: Session failure classification tests
+        run: node --experimental-strip-types --test src/lib/security/session-error-classification.test.ts
+
       - name: ESLint
         run: npm run lint
         env:
