@@ -45,21 +45,38 @@ export async function GET(request: Request) {
 
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const admin = createSupabaseAdminClient();
-  const { data, error } = await admin
-    .from("audit_logs")
-    .select("id,timestamp,actor_email,action,entity_table,new_state")
-    .gte("timestamp", since)
-    .order("timestamp", { ascending: false })
-    .limit(50);
+  const [eventsResult, failedResult, adminLoginResult, portalLoginResult] = await Promise.all([
+    admin
+      .from("audit_logs")
+      .select("id,timestamp,actor_email,action,entity_table,new_state")
+      .gte("timestamp", since)
+      .order("timestamp", { ascending: false })
+      .limit(50),
+    admin
+      .from("audit_logs")
+      .select("id", { count: "exact", head: true })
+      .gte("timestamp", since)
+      .eq("action", "SIGN_IN_FAILED"),
+    admin
+      .from("audit_logs")
+      .select("id", { count: "exact", head: true })
+      .gte("timestamp", since)
+      .eq("action", "ADMIN_LOGIN"),
+    admin
+      .from("audit_logs")
+      .select("id", { count: "exact", head: true })
+      .gte("timestamp", since)
+      .like("action", "PORTAL_LOGIN_%"),
+  ]);
 
-  if (error) {
+  if (eventsResult.error || failedResult.error || adminLoginResult.error || portalLoginResult.error) {
     return NextResponse.json(
       { detail: "Monitoring data is temporarily unavailable." },
       { status: 503, headers: noStore },
     );
   }
 
-  const events = (data ?? []).map((row) => {
+  const events = (eventsResult.data ?? []).map((row) => {
     const state = row.new_state && typeof row.new_state === "object"
       ? row.new_state as Record<string, unknown>
       : {};
@@ -74,10 +91,8 @@ export async function GET(request: Request) {
     };
   });
 
-  const failedSignIns = events.filter((event) => event.action === "SIGN_IN_FAILED").length;
-  const successfulSignIns = events.filter((event) =>
-    event.action.startsWith("PORTAL_LOGIN_") || event.action === "ADMIN_LOGIN"
-  ).length;
+  const failedSignIns = failedResult.count ?? 0;
+  const successfulSignIns = (adminLoginResult.count ?? 0) + (portalLoginResult.count ?? 0);
 
   return NextResponse.json({
     generatedAt: new Date().toISOString(),
@@ -87,7 +102,7 @@ export async function GET(request: Request) {
     metrics: {
       failedSignIns,
       successfulSignIns,
-      eventsObserved: events.length,
+      eventsObserved: eventsResult.data?.length ?? 0,
     },
     events,
     coverage: {
