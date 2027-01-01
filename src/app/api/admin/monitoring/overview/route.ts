@@ -116,7 +116,8 @@ export async function GET(request: Request) {
     coverage: {
       applicationHealth: true,
       recordedApplicationAuditEvents: true,
-      providerAuthLogs: false,\n      applicationAuthEvents: true,
+      providerAuthLogs: false,
+      applicationAuthEvents: true,
       infrastructureLogs: false,
       dataExfiltrationDetection: false,
     },
