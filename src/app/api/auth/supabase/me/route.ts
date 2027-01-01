@@ -5,10 +5,10 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 const noStore = { "Cache-Control": "no-store, private" };
 
-async function recordExpiredSession() {
+async function recordExpiredSession(
+  session: { access_token: string; user?: { id?: string; email?: string }; expires_at?: number } | null,
+) {
   try {
-    const supabase = await createSupabaseServerClient();
-    const { data: { session } } = await supabase.auth.getSession();
     const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
     const sessionFingerprint = key && session?.access_token
       ? createHmac("sha256", key).update(session.access_token).digest("hex")
@@ -16,8 +16,14 @@ async function recordExpiredSession() {
     const admin = createSupabaseAdminClient();
     await admin.from("security_monitor_events").insert({
       event_type: "SESSION_EXPIRED",
+      actor_id: session?.user?.id ?? null,
+      actor_email: session?.user?.email ?? null,
       session_fingerprint: sessionFingerprint,
-      metadata: { detection: "authenticated_session_validation", reason: "provider_reported_expiry" },
+      metadata: {
+        detection: "authenticated_session_validation",
+        reason: "provider_reported_expiry",
+        correlation: sessionFingerprint ? "fingerprint_available" : "fingerprint_unavailable",
+      },
     });
   } catch {
     // Expiry telemetry must never change the authentication response.
@@ -26,6 +32,10 @@ async function recordExpiredSession() {
 
 export async function GET() {
   const supabase = await createSupabaseServerClient();
+  // Capture the cookie-backed session before getUser() validates it. Supabase
+  // may reject an expired JWT while getSession() can still expose the local
+  // session payload needed for privacy-safe correlation.
+  const { data: { session: preValidationSession } } = await supabase.auth.getSession();
   const { data: { user }, error } = await supabase.auth.getUser();
 
   if (error || !user) {
@@ -36,7 +46,7 @@ export async function GET() {
       errorCode === "session_expired" ||
       errorMessage.includes("jwt expired") ||
       errorMessage.includes("token has expired");
-    if (providerConfirmedExpiry) await recordExpiredSession();
+    if (providerConfirmedExpiry) await recordExpiredSession(preValidationSession);
     return NextResponse.json(
       { error: "Not authenticated." },
       { status: 401, headers: noStore },
