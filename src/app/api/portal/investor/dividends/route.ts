@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requirePortalUser } from "@/lib/portal-auth";
+import { recordSecurityMonitorEvent } from "@/lib/security/monitor-event";
 
 export async function GET() {
   const auth = await requirePortalUser("INVESTOR");
@@ -12,9 +13,7 @@ export async function GET() {
     .eq("is_published", true)
     .order("financial_year", { ascending: false });
 
-  if (error) {
-    return NextResponse.json({ detail: "Failed to load dividends." }, { status: 500 });
-  }
-
-  return NextResponse.json({ dividends: data ?? [] });
+  await recordSecurityMonitorEvent({ eventType: error ? "INVESTOR_FINANCIAL_DATA_FAILED" : "INVESTOR_FINANCIAL_DATA_ACCESSED", actorId: auth.user.id, actorEmail: auth.user.email, role: "INVESTOR", resource: "investor_dividends", outcome: error ? "failed" : "success", metadata: { returned_count: error ? 0 : (data ?? []).length } });
+  if (error) return NextResponse.json({ detail: "Failed to load dividends." }, { status: 500 });
+  return NextResponse.json({ dividends: data ?? [] }, { headers: { "Cache-Control": "no-store, private" } });
 }
