@@ -19,6 +19,11 @@ jobs:
     name: Check production website and database health
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+      ALERT_EMAIL: ${{ secrets.MONITOR_ALERT_EMAIL }}
+      FROM_EMAIL: ${{ secrets.RESEND_FROM_EMAIL }}
     steps:
       - name: Check production health endpoint
         id: health
@@ -82,9 +87,8 @@ jobs:
 
 
       - name: Check latest Vercel production deployment
-        if: ${{ secrets.VERCEL_TOKEN != '' }}
+        if: ${{ env.VERCEL_TOKEN != '' }}
         env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_PROJECT_ID: prj_vtNkoa2DjDXgeODJ6exJcdL7u25T
           VERCEL_TEAM_ID: team_hfo6P5LBFnydXyJoN0IPReJt
         run: |
@@ -101,11 +105,8 @@ jobs:
           fi
 
       - name: Send critical failure email
-        if: failure() && secrets.RESEND_API_KEY != '' && secrets.MONITOR_ALERT_EMAIL != '' && secrets.RESEND_FROM_EMAIL != ''
+        if: failure() && env.RESEND_API_KEY != '' && env.ALERT_EMAIL != '' && env.FROM_EMAIL != ''
         env:
-          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
-          ALERT_EMAIL: ${{ secrets.MONITOR_ALERT_EMAIL }}
-          FROM_EMAIL: ${{ secrets.RESEND_FROM_EMAIL }}
         run: |
           set -euo pipefail
           payload="$(jq -n --arg from "$FROM_EMAIL" --arg to "$ALERT_EMAIL" \
@@ -120,7 +121,7 @@ jobs:
             --data "$payload" >/dev/null
 
       - name: Send recovery email
-        if: success() && secrets.RESEND_API_KEY != '' && secrets.MONITOR_ALERT_EMAIL != '' && secrets.RESEND_FROM_EMAIL != ''
+        if: success() && env.RESEND_API_KEY != '' && env.ALERT_EMAIL != '' && env.FROM_EMAIL != ''
         env:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           ALERT_EMAIL: ${{ secrets.MONITOR_ALERT_EMAIL }}
