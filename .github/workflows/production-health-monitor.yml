@@ -106,7 +106,6 @@ jobs:
 
       - name: Send critical failure email
         if: failure() && env.RESEND_API_KEY != '' && env.ALERT_EMAIL != '' && env.FROM_EMAIL != ''
-        env:
         run: |
           set -euo pipefail
           payload="$(jq -n --arg from "$FROM_EMAIL" --arg to "$ALERT_EMAIL" \
