@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAdminUser } from "@/lib/admin-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { getSupabaseProviderLogSummary } from "@/lib/security/supabase-provider-logs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -49,6 +50,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ detail: "Report data is unavailable. Verify monitoring migrations and database access." }, { status: 503, headers: { "Cache-Control": "no-store" } });
   }
 
+  const providerLogs = await getSupabaseProviderLogSummary();
   const auditRows = auditResult.data ?? [];
   const databaseActivity = {
     applicationMutationsObserved: auditRows.length,
@@ -71,6 +73,15 @@ export async function GET(request: Request) {
     ["Incidents", String(incidentResult.data?.length ?? 0)],
     ["Security events", String(securityResult.data?.length ?? 0)],
     ["Audit events", String(auditRows.length)],
+    [],
+    ["SUPABASE PROVIDER TELEMETRY (aggregate-only; last 24 hours)"],
+    ["Provider log status", providerLogs.status],
+    ["Failed Auth requests", String(providerLogs.failedAuthRequests)],
+    ["Postgres ERROR/FATAL/PANIC events", String(providerLogs.databaseErrors)],
+    ["API Gateway 5xx responses", String(providerLogs.apiGateway5xx)],
+    ["Storage API events", String(providerLogs.storageEvents)],
+    ["Log source counts", JSON.stringify(providerLogs.sourceCounts)],
+    ["Provider telemetry limitation", providerLogs.limitation ?? "Aggregate counts only; no raw log records exported."],
     [],
     ["APPLICATION DATABASE ACTIVITY (audit_logs; not direct SQL query audit)"],
     ["Metric", "Count"],
