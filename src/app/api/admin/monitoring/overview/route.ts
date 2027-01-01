@@ -64,7 +64,7 @@ export async function GET(request: Request) {
       .limit(50),
     admin
       .from("security_monitor_events")
-      .select("id,occurred_at,actor_email,event_type,role,metadata")
+      .select("id,occurred_at,actor_email,event_type,role,metadata,session_expires_at")
       .gte("occurred_at", since)
       .order("occurred_at", { ascending: false })
       .limit(100),
@@ -126,6 +126,9 @@ export async function GET(request: Request) {
       successfulSignIns: securityEvents.filter((event) => event.action === "SIGN_IN_SUCCEEDED").length,
       failedSignIns: securityEvents.filter((event) => event.action === "SIGN_IN_FAILED").length,
       deniedSignIns: securityEvents.filter((event) => event.action === "SIGN_IN_DENIED").length,
+      sessionsStarted: securityEvents.filter((event) => event.action === "SESSION_STARTED").length,
+      sessionsSignedOut: securityEvents.filter((event) => event.action === "SESSION_SIGNED_OUT").length,
+      sessionsWithRecordedExpiry: (securityResult.data ?? []).filter((row) => Boolean(row.session_expires_at)).length,
       eventsObserved: events.length,
     },
     events,
@@ -134,6 +137,8 @@ export async function GET(request: Request) {
       recordedApplicationAuditEvents: true,
       providerAuthLogs: false,
       applicationAuthEvents: true,
+      sessionStartAndSignOutEvents: true,
+      verifiedSessionExpiryEvents: false,
       infrastructureLogs: false,
       dataExfiltrationDetection: false,
     },
