@@ -318,6 +318,17 @@ async function fetchAdminCmsRecord<T>(
   return env.data;
 }
 
+function ensureLegacyDocumentMigrated(record: {
+  storage_key?: string | null;
+  storage_status?: "READY" | "LEGACY_STORAGE" | "NO_FILE";
+}) {
+  if (!record.storage_key && record.storage_status === "LEGACY_STORAGE") {
+    throw new Error(
+      "This attachment is still on legacy file storage. Migrate the existing file before replacing, detaching, or deleting it.",
+    );
+  }
+}
+
 // ----------------------------------------------------------------------
 // Investor Content API Calls
 // ----------------------------------------------------------------------
@@ -389,6 +400,7 @@ export async function deleteAdminInvestorContent(
 ): Promise<void> {
   const token = await ensureCsrfToken(csrfToken);
   const current = await fetchAdminCmsRecord<InvestorContentItem>(`investor-content/${encodeURIComponent(id)}`, token);
+  ensureLegacyDocumentMigrated(current);
   const res = await fetch(`${API_BASE_URL}/api/admin/cms/investor-content/${encodeURIComponent(id)}`, {
     method: "DELETE",
     headers: makeHeaders(token, true),
@@ -836,6 +848,7 @@ export async function deleteAdminInvestorKitDocument(
 ): Promise<void> {
   const token = await ensureCsrfToken(csrfToken);
   const current = await fetchAdminCmsRecord<InvestorKitDocumentItem>(`kit-documents/${encodeURIComponent(id)}`, token);
+  ensureLegacyDocumentMigrated(current);
   const res = await fetch(`${API_BASE_URL}/api/admin/cms/kit-documents/${encodeURIComponent(id)}`, {
     method: "DELETE",
     headers: makeHeaders(token, true),
@@ -1040,6 +1053,7 @@ export async function uploadAdminInvestorDividendDocument(
 ): Promise<InvestorDividendItem> {
   const token = await ensureCsrfToken(csrfToken);
   const current = await fetchAdminCmsRecord<InvestorDividendItem>(`dividends/${encodeURIComponent(dividendId)}`, token);
+  ensureLegacyDocumentMigrated(current);
   const uploaded = await uploadPrivateInvestorFile(
     `investor-dividends/${encodeURIComponent(current.investor_id)}`,
     file,
