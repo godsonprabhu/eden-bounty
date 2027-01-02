@@ -56,7 +56,7 @@ The investor portal's separate legacy `/investor/documents/{id}/download` path i
 
 The application incident detector groups the latest bounded security-event sample by investor account and raises a review signal when one account generates at least 60 recorded investor document-list, financial-data, or published-content read events in that sample (HIGH at 150). This is a heuristic for unusual read volume, not proof of malicious activity or data exfiltration.
 
-The overview query currently retrieves at most 100 security events from its rolling 24-hour window. A busy system can therefore truncate the sample; the detector records this sample limit in incident metadata. It does not yet provide a complete per-account 24-hour aggregation, export detection, or verified file-download completion. Direct SQL/read auditing remains outside application-event coverage.
+The admin overview query retrieves at most 100 security events, while the scheduled detector retrieves at most 5,000 events, each from a rolling 24-hour window. High activity can truncate either sample; incident metadata records the actual sample size supplied to the detector. This is not a complete per-account 24-hour aggregation and does not detect bulk exports or confirm file-download completion. Direct SQL/read auditing remains outside application-event coverage.
 
 ## Free scheduled execution
 
