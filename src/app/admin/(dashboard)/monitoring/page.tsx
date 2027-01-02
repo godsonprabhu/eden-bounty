@@ -42,7 +42,7 @@ type MonitoringData = {
     failedSignIns: number;
     deniedSignIns: number;
     privateStorageSignedUrlsIssued: number;
-    investorDocumentSignedUrlsIssued: number;
+    investorDocumentDownloadRequests: number;
     eventsObserved: number;
   };
   events: MonitoringEvent[];
@@ -205,7 +205,7 @@ export default function MonitoringPage() {
           <p className="mt-3 text-2xl font-semibold text-ink">{data?.metrics.privateStorageSignedUrlsIssued ?? "—"}</p>
           <p className="mt-1 text-[11px] text-ink-subtle">All private storage link issuances · not verified file downloads · 24 hours</p>
           <p className="mt-2 text-xs text-ink-muted">
-            Investor document links: <span className="font-semibold text-ink">{data?.metrics.investorDocumentSignedUrlsIssued ?? "—"}</span>
+            Investor document download requests: <span className="font-semibold text-ink">{data?.metrics.investorDocumentDownloadRequests ?? "—"}</span>
           </p>
         </article>
       </section>
@@ -216,7 +216,7 @@ export default function MonitoringPage() {
           <div>
             <h2 className="text-sm font-semibold text-ink">Monitoring coverage and limitations</h2>
             <p className="mt-1 text-xs leading-relaxed text-ink-muted">
-              Website health, application audit events, Supabase provider logs, Vercel production deployment metadata and scheduled execution history are integrated. Investor document and Investor Kit access is restricted to the signed-in investor's own published records; private download links expire after 60 seconds. Link issuance is measured, not completed client downloads. Bounded read-volume and investor link-issuance heuristics raise review incidents, but they do not prove exfiltration and do not cover bulk exports. Direct SQL/read auditing (pgAudit) and confirmed client download completion remain unsupported. Provider sources show unavailable until their server-side credentials are configured. Scheduled execution uses GitHub Actions on the default branch.
+              Website health, application audit events, Supabase provider logs, Vercel production deployment metadata and scheduled execution history are integrated. Investor document and Investor Kit access is restricted to the signed-in investor's own published records; private download links expire after 60 seconds. Authenticated download requests are recorded, not confirmed client receipt or file saving. Bounded read-volume and investor link-issuance heuristics raise review incidents, but they do not prove exfiltration and do not cover bulk exports. Direct SQL/read auditing (pgAudit) and confirmed client download completion remain unsupported. Provider sources show unavailable until their server-side credentials are configured. Scheduled execution uses GitHub Actions on the default branch.
             </p>
           </div>
         </div>
