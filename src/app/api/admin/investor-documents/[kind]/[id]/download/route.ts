@@ -18,7 +18,7 @@ export async function GET(
   if ("error" in auth) return auth.error;
 
   const { kind, id } = await context.params;
-  if (!UUID_PATTERN.test(id) || !(kind in RESOURCES)) {
+  if (!UUID_PATTERN.test(id) || !Object.hasOwn(RESOURCES, kind)) {
     return NextResponse.json({ detail: "Document not found." }, { status: 404 });
   }
 
