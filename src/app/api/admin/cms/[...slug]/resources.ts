@@ -107,6 +107,7 @@ const investorContentUpdate = updateSchema({
   document_url: nullableString,
   document_filename: z.string().max(255).optional().nullable(),
   document_size: z.string().max(50).optional().nullable(),
+  storage_key: z.string().max(255).optional().nullable(),
   cover_image_url: nullableString,
   display_order: z.coerce.number().int().min(0).optional().nullable(),
   is_private: z.boolean().optional(),
@@ -126,7 +127,7 @@ export const investorContentResource: CmsResourceConfig = {
     "section", "title", "financial_year", "category", "description",
     "metrics", "agenda", "event_date", "published_at",
     "priority", "status", "is_published", "document_url",
-    "document_filename", "document_size", "cover_image_url", "display_order", "is_private",
+    "document_filename", "document_size", "storage_key", "cover_image_url", "display_order", "is_private",
   ],
   updatableFields: [
     "section", "title", "financial_year", "category", "description",
