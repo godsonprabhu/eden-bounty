@@ -51,10 +51,6 @@ export async function GET(request: Request) {
       }).select("id,alert_delivery_status").single();
       if (error || !data) return NextResponse.json({ detail: "Incident creation failed." }, { status: 503, headers: { "Cache-Control": "no-store" } });
       incidentsRecorded++;
-      if (data.alert_delivery_status === "PENDING") existing && (existing.id = data.id, existing.alert_delivery_status = data.alert_delivery_status);
-      else if (data.alert_delivery_status === "PENDING") {
-        // Newly created incident is eligible for immediate notification.
-      }
       const incidentId = data.id;
       if (data.alert_delivery_status === "PENDING") {
         const sent = await sendMonitorAlert(incident);
