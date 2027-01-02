@@ -37,7 +37,13 @@ type MonitoringData = {
     limitation?: string;
   };
   windowHours: number;
-  metrics: { successfulSignIns: number; failedSignIns: number; deniedSignIns: number; eventsObserved: number };
+  metrics: {
+    successfulSignIns: number;
+    failedSignIns: number;
+    deniedSignIns: number;
+    privateStorageSignedUrlsIssued: number;
+    eventsObserved: number;
+  };
   events: MonitoringEvent[];
   coverage: {
     applicationHealth: boolean;
@@ -193,6 +199,11 @@ export default function MonitoringPage() {
               : "Provider logs not yet checked"}
           </p>
         </article>
+        <article className="rounded-[2px] border border-line eb-glass p-4">
+          <div className="flex items-center gap-2 text-xs text-ink-subtle"><Activity className="h-4 w-4" /> Private storage links issued</div>
+          <p className="mt-3 text-2xl font-semibold text-ink">{data?.metrics.privateStorageSignedUrlsIssued ?? "—"}</p>
+          <p className="mt-1 text-[11px] text-ink-subtle">Signed URL issuance only · not verified file downloads · 24 hours</p>
+        </article>
       </section>
 
       <section className="rounded-[2px] border border-amber-500/40 bg-amber-500/5 p-4">
@@ -201,7 +212,7 @@ export default function MonitoringPage() {
           <div>
             <h2 className="text-sm font-semibold text-ink">Monitoring coverage and limitations</h2>
             <p className="mt-1 text-xs leading-relaxed text-ink-muted">
-              Website health, application audit events, Supabase provider logs, Vercel production deployment metadata and scheduled execution history are integrated. Provider sources show unavailable until their server-side credentials are configured. Scheduled execution uses GitHub Actions on the default branch. Direct SQL/read auditing, confirmed investor file-download completion and data-exfiltration detection are not yet covered.
+              Website health, application audit events, Supabase provider logs, Vercel production deployment metadata and scheduled execution history are integrated. Private-storage counts reflect signed URL issuance, not completed client downloads. Provider sources show unavailable until their server-side credentials are configured. Scheduled execution uses GitHub Actions on the default branch. Direct SQL/read auditing, confirmed investor file-download completion and data-exfiltration detection are not yet covered.
             </p>
           </div>
         </div>
