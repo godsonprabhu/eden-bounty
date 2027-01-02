@@ -54,6 +54,16 @@ export async function GET(request: Request) {
   }
 
   const auditRows = auditResult.data ?? [];
+  const securityRows = securityResult.data ?? [];
+  const investorDocumentLinkIssuances = securityRows.filter((row) =>
+    row.event_type === "STORAGE_OBJECT_SIGNED_URL_ISSUED"
+    && row.role === "INVESTOR"
+    && ["investor_document", "investor_kit_document"].includes(
+      row.metadata && typeof row.metadata === "object"
+        ? String((row.metadata as Record<string, unknown>).resource ?? "")
+        : "",
+    ),
+  ).length;
   const databaseActivity = {
     applicationMutationsObserved: auditRows.length,
     createOperations: auditRows.filter((row) => /create|insert|add/i.test(row.action)).length,
@@ -84,6 +94,13 @@ export async function GET(request: Request) {
     ["Storage API events", String(providerLogs.storageEvents)],
     ["Log source counts", JSON.stringify(providerLogs.sourceCounts)],
     ["Provider telemetry limitation", providerLogs.limitation ?? "Aggregate counts only; no raw log records exported."],
+    [],
+    ["INVESTOR DOCUMENT ACCESS TELEMETRY (bounded application event sample)"],
+    ["Investor document listing accesses", String(securityRows.filter((row) => row.event_type === "INVESTOR_DOCUMENT_LIST_ACCESSED").length)],
+    ["Investor document listing failures", String(securityRows.filter((row) => row.event_type === "INVESTOR_DOCUMENT_LIST_FAILED").length)],
+    ["Investor private signed URLs issued", String(investorDocumentLinkIssuances)],
+    ["Download confirmation", "Not available; signed URL issuance does not prove the file was fetched or saved."],
+    ["Sample limitation", "Security event export is capped at 2,000 newest rows in the selected period; counts may be truncated."],
     [],
     ["VERCEL PRODUCTION DEPLOYMENT TELEMETRY (last 24 hours)"],
     ["Vercel telemetry status", vercelDeployments.status],
