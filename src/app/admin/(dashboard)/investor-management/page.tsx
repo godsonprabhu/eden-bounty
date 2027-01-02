@@ -1952,17 +1952,23 @@ function InvestorManagementContent() {
                         <td className="px-4 py-3 align-top">
                           {(item.has_document || item.document_filename || item.document_url) ? (
                             <div className="space-y-1">
-                              <a
-                                href={getAdminInvestorContentDownloadUrl(item.id)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 text-xs text-brand hover:underline font-medium"
-                              >
-                                <FileText className="h-3.5 w-3.5" />
-                                <span className="truncate max-w-[140px]">
-                                  {item.document_filename || "Attachment"}
+                              {item.storage_status === "READY" ? (
+                                <a
+                                  href={getAdminInvestorContentDownloadUrl(item.id)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-xs text-brand hover:underline font-medium"
+                                >
+                                  <FileText className="h-3.5 w-3.5" />
+                                  <span className="truncate max-w-[140px]">
+                                    {item.document_filename || "Attachment"}
+                                  </span>
+                                </a>
+                              ) : (
+                                <span className="text-[11px] text-amber-300">
+                                  {item.document_filename || "Legacy attachment"} — migration required
                                 </span>
-                              </a>
+                              )}
                               <div className="flex items-center gap-1.5">
                                 <span
                                   className={cn(
