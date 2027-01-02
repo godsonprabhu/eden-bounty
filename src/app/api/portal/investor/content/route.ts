@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { requirePortalUser } from "@/lib/portal-auth";
 import { recordSecurityMonitorEvent } from "@/lib/security/monitor-event";
 
+const PUBLIC_BUCKET = "eden-bounty-public";
+
 const ALLOWED_SECTIONS = new Set([
   "highlights",
   "statements",
@@ -48,7 +50,9 @@ export async function GET(request: Request) {
   const safeContent = (data ?? []).map(({ storage_key, ...item }) => ({
     ...item,
     document_url: storage_key
-      ? `/api/portal/investor/content/${item.id}/download`
+      ? item.is_private
+        ? `/api/portal/investor/content/${item.id}/download`
+        : auth.supabase.storage.from(PUBLIC_BUCKET).getPublicUrl(storage_key).data.publicUrl
       : null,
     storage_status: storage_key ? "READY" : item.document_url ? "LEGACY_STORAGE" : "NO_FILE",
     has_document: Boolean(storage_key || item.document_url),
