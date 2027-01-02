@@ -28,9 +28,12 @@ export async function GET(
     return NextResponse.json({ detail: "Super administrator access required." }, { status: 403 });
   }
   const admin = createSupabaseAdminClient();
+  const columns = kind === "investor-content"
+    ? "storage_key,document_filename,is_published,is_private"
+    : "storage_key,document_filename,is_published";
   const { data: document, error } = await admin
     .from(config.table)
-    .select("storage_key,document_filename,is_published,is_private")
+    .select(columns)
     .eq("id", id)
     .maybeSingle();
 
