@@ -28,6 +28,14 @@ type MonitoringData = {
     latestProductionCreatedAt: string | null;
     limitation?: string;
   };
+  scheduledMonitor?: {
+    status: string;
+    lastRunStatus: string | null;
+    lastStartedAt: string | null;
+    lastCompletedAt: string | null;
+    staleAfterMinutes: number;
+    limitation?: string;
+  };
   windowHours: number;
   metrics: { successfulSignIns: number; failedSignIns: number; deniedSignIns: number; eventsObserved: number };
   events: MonitoringEvent[];
@@ -42,7 +50,7 @@ type MonitoringData = {
 
 function StatusIcon({ status }: { status: string }) {
   if (status === "healthy" || status === "available") return <CheckCircle2 className="h-5 w-5 text-emerald-400" />;
-  if (status === "degraded") return <AlertTriangle className="h-5 w-5 text-amber-400" />;
+  if (status === "degraded" || status === "running") return <AlertTriangle className="h-5 w-5 text-amber-400" />;
   return <XCircle className="h-5 w-5 text-red-400" />;
 }
 
@@ -93,6 +101,7 @@ export default function MonitoringPage() {
 
   const appStatus = data?.application.status ?? "unknown";
   const vercelStatus = data?.vercelDeployments?.status ?? "unknown";
+  const schedulerStatus = data?.scheduledMonitor?.status ?? "unknown";
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
@@ -152,6 +161,18 @@ export default function MonitoringPage() {
           {data?.vercelDeployments?.limitation && <p className="mt-2 text-[10px] text-amber-300">{data.vercelDeployments.limitation}</p>}
         </article>
         <article className="rounded-[2px] border border-line eb-glass p-4">
+          <div className="flex items-center justify-between text-xs text-ink-subtle">
+            Scheduled monitor <StatusIcon status={schedulerStatus} />
+          </div>
+          <p className="mt-3 text-xl font-semibold capitalize text-ink">{schedulerStatus.replaceAll("_", " ")}</p>
+          <p className="mt-1 text-[11px] text-ink-subtle">
+            {data?.scheduledMonitor?.lastCompletedAt
+              ? `Last completed: ${formatTime(data.scheduledMonitor.lastCompletedAt)}`
+              : "No completed scheduled run recorded"}
+          </p>
+          {data?.scheduledMonitor?.limitation && <p className="mt-2 text-[10px] text-amber-300">{data.scheduledMonitor.limitation}</p>}
+        </article>
+        <article className="rounded-[2px] border border-line eb-glass p-4">
           <div className="flex items-center gap-2 text-xs text-ink-subtle"><ShieldAlert className="h-4 w-4" /> Failed sign-ins</div>
           <p className="mt-3 text-2xl font-semibold text-ink">{data?.metrics.failedSignIns ?? "—"}</p>
           <p className="mt-1 text-[11px] text-ink-subtle">Application-recorded failed sign-ins · 24 hours</p>
@@ -180,7 +201,7 @@ export default function MonitoringPage() {
           <div>
             <h2 className="text-sm font-semibold text-ink">Monitoring coverage and limitations</h2>
             <p className="mt-1 text-xs leading-relaxed text-ink-muted">
-              Website health, application audit events, Supabase provider logs and Vercel production deployment metadata are integrated. Provider sources show unavailable until their server-side credentials are configured. Scheduled execution uses GitHub Actions on the default branch. Direct SQL/read auditing, confirmed investor file-download completion and data-exfiltration detection are not yet covered.
+              Website health, application audit events, Supabase provider logs, Vercel production deployment metadata and scheduled execution history are integrated. Provider sources show unavailable until their server-side credentials are configured. Scheduled execution uses GitHub Actions on the default branch. Direct SQL/read auditing, confirmed investor file-download completion and data-exfiltration detection are not yet covered.
             </p>
           </div>
         </div>
