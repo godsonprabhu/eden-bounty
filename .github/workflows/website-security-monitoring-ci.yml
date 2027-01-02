@@ -58,6 +58,14 @@ jobs:
           CREATE ROLE service_role NOLOGIN;
           CREATE SCHEMA auth;
           CREATE TABLE auth.users (id uuid PRIMARY KEY);
+          CREATE SCHEMA storage;
+          CREATE TABLE storage.buckets (
+            id text PRIMARY KEY,
+            name text NOT NULL UNIQUE,
+            public boolean NOT NULL DEFAULT false,
+            file_size_limit bigint,
+            allowed_mime_types text[]
+          );
           SQL
 
       - name: Apply monitoring migrations in timestamp order
@@ -78,7 +86,8 @@ jobs:
             supabase/migrations/20270101250000_security_monitor_investor_sensitive_data_events.sql \
             supabase/migrations/20270101260000_security_monitor_alert_delivery.sql \
             supabase/migrations/20270101270000_security_monitor_cron_lease.sql \
-            supabase/migrations/20270101280000_security_monitor_signed_url_semantics.sql
+            supabase/migrations/20270101280000_security_monitor_signed_url_semantics.sql \
+            supabase/migrations/20270102100000_investor_private_storage_bucket.sql
           do
             echo "Applying $migration"
             psql -h localhost -U postgres -d monitoring_ci -v ON_ERROR_STOP=1 -f "$migration"
@@ -106,6 +115,20 @@ jobs:
             ('INVESTOR_FINANCIAL_DATA_FAILED', NULL, '{"resource":"investor_dividends","outcome":"failed"}'::jsonb),
             ('INVESTOR_CONTENT_ACCESSED', NULL, '{"resource":"investor_content","outcome":"success"}'::jsonb),
             ('INVESTOR_CONTENT_ACCESS_FAILED', NULL, '{"resource":"investor_content","outcome":"failed"}'::jsonb);
+
+          DO $body$
+          BEGIN
+            IF NOT EXISTS (
+              SELECT 1 FROM storage.buckets
+              WHERE id = 'eden-bounty-private'
+                AND name = 'eden-bounty-private'
+                AND public = false
+                AND file_size_limit = 10485760
+                AND allowed_mime_types = ARRAY['application/pdf', 'image/png', 'image/jpeg', 'image/webp']::text[]
+            ) THEN
+              RAISE EXCEPTION 'Private investor document bucket is missing or misconfigured';
+            END IF;
+          END $body$;
 
           DO $body$
           DECLARE session_events integer; signed_url_events integer;
