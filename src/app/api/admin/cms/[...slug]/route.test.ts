@@ -539,3 +539,38 @@ describe("CMS_RESOURCES_BY_SLUG", () => {
     assert.strictEqual(CMS_RESOURCES_BY_SLUG["dividends"], "investor_dividends");
   });
 });
+
+describe("Supabase investor document storage metadata", () => {
+  it("allows storage_key for Investor Kit create and update", () => {
+    const resource = CMS_RESOURCES.investor_kit_documents;
+    assert.ok(resource.getColumns.includes("storage_key"));
+    assert.strictEqual(resource.insertSchema.safeParse({
+      title: "Investor Kit",
+      category: "Financial",
+      storage_key: "investor-kit/00000000-0000-4000-8000-000000000001/file.pdf",
+    }).success, true);
+    assert.strictEqual(resource.updateSchema.safeParse({
+      storage_key: "investor-kit/00000000-0000-4000-8000-000000000001/file.pdf",
+    }).success, true);
+  });
+
+  it("allows storage_key for investor dividend create and update", () => {
+    const resource = CMS_RESOURCES.investor_dividends;
+    assert.ok(resource.getColumns.includes("storage_key"));
+    assert.strictEqual(resource.insertSchema.safeParse({
+      financial_year: 2026,
+      period: "Annual",
+      currency: "MYR",
+      storage_key: "investor-dividends/00000000-0000-4000-8000-000000000001/file.pdf",
+    }).success, true);
+    assert.strictEqual(resource.updateSchema.safeParse({ storage_key: null }).success, true);
+  });
+
+  it("allows storage_key for investor content attachments", () => {
+    const resource = CMS_RESOURCES.investor_content;
+    assert.ok(resource.getColumns.includes("storage_key"));
+    assert.strictEqual(resource.updateSchema.safeParse({
+      storage_key: "investor-content/00000000-0000-4000-8000-000000000001/file.pdf",
+    }).success, true);
+  });
+});

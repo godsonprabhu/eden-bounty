@@ -1,12 +1,11 @@
 "use client";
 
 import { Download, FileText } from "lucide-react";
-import { apiUrl } from "@/lib/api";
 import { Empty, fmtBytes, fmtDate, humanize, PageHeader, Panel, Resource, Table, td, tdStrong, useResource } from "@/components/portal/ui";
 import type { InvestorDocument } from "@/types/portal";
 
 export default function InvestorDocumentsPage() {
-  const documents = useResource<InvestorDocument[]>("/investor/documents");
+  const documents = useResource<InvestorDocument[]>("/api/portal/investor/documents");
   return (
     <>
       <PageHeader
@@ -31,7 +30,7 @@ export default function InvestorDocumentsPage() {
                   <td className={td + " whitespace-nowrap"}>{fmtBytes(d.size_bytes)}</td>
                   <td className={td + " text-right"}>
                     <a
-                      href={apiUrl(`/investor/documents/${d.id}/download`)}
+                      href={`/api/portal/investor/documents/${encodeURIComponent(d.id)}/download`}
                       className="inline-flex min-h-9 items-center gap-2 border border-line-strong px-3 font-mono text-[0.66rem] uppercase tracking-[0.14em] text-ink hover:border-brand hover:text-brand"
                     >
                       <Download className="h-3.5 w-3.5" aria-hidden="true" /> Download<span className="sr-only"> {d.title}</span>

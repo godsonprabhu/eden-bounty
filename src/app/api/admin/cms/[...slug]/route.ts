@@ -48,6 +48,30 @@ function unprocessable(detail: string) {
   return NextResponse.json({ detail }, { status: 422 });
 }
 
+function normalizeAdminDocumentRecord(table: string, value: unknown) {
+  if (!value || typeof value !== "object") return value;
+  const record = value as Record<string, unknown>;
+  const kinds: Record<string, string> = {
+    investor_kit_documents: "kit-documents",
+    investor_dividends: "dividends",
+    investor_content: "investor-content",
+  };
+  const kind = kinds[table];
+  if (!kind) return value;
+
+  const storageReady = typeof record.storage_key === "string" && record.storage_key.length > 0;
+  const legacyAttachment = typeof record.document_url === "string" && record.document_url.length > 0;
+  const id = typeof record.id === "string" ? record.id : "";
+  return {
+    ...record,
+    document_url: storageReady && id
+      ? `/api/admin/investor-documents/${kind}/${encodeURIComponent(id)}/download`
+      : null,
+    storage_status: storageReady ? "READY" : legacyAttachment ? "LEGACY_STORAGE" : "NO_FILE",
+    has_document: storageReady || legacyAttachment,
+  };
+}
+
 // ----------------------------------------------------------------------
 // GET (read-only, no CSRF required)
 // ----------------------------------------------------------------------
@@ -82,8 +106,12 @@ export async function GET(
   const { data, error } = await query;
   if (error) return badRequest(error.message);
 
+  const normalized = (data ?? []).map((record: unknown) =>
+    normalizeAdminDocumentRecord(resource.table, record)
+  );
+
   return NextResponse.json({
-    data: resolved.id ? (data?.[0] ?? null) : (data ?? []),
+    data: resolved.id ? (normalized[0] ?? null) : normalized,
   });
 }
 
@@ -218,21 +246,13 @@ export async function PATCH(
     return NextResponse.json({ data }, { status: 200 });
   }
 
-  // Special action: visibility (investor-content)
+  // Visibility changes must use the dedicated route that moves the object
+  // between public/private buckets before updating the record.
   if (resolved.action === "visibility" && resolved.table === "investor_content") {
-    const body = await request.json().catch(() => ({}));
-    if (typeof body?.is_private !== "boolean") {
-      return unprocessable("is_private is required for visibility update.");
-    }
-    const admin = createSupabaseAdminClient();
-    const { data, error } = await admin
-      .from(resource.table)
-      .update({ is_private: body.is_private, updated_at: new Date().toISOString() })
-      .eq(resource.idColumn, resolved.id)
-      .select()
-      .single();
-    if (error) return badRequest(error.message);
-    return NextResponse.json({ data }, { status: 200 });
+    return NextResponse.json(
+      { detail: "Use the secure investor-content visibility endpoint to move the attachment between buckets." },
+      { status: 409 },
+    );
   }
 
   // Special action: status (investor-comments)
@@ -266,8 +286,9 @@ export async function PATCH(
     return unprocessable("Invalid payload.");
   }
 
+  const parsedData = parsed.data as Record<string, unknown>;
   const updatePayload: Record<string, unknown> = {
-    ...(parsed.data as Record<string, unknown>),
+    ...parsedData,
     updated_at: new Date().toISOString(),
   };
 
@@ -276,6 +297,21 @@ export async function PATCH(
   }
 
   const admin = createSupabaseAdminClient();
+  if (resource.table === "investor_content" && typeof parsedData.is_private === "boolean") {
+    const { data: current, error: lookupError } = await admin
+      .from("investor_content")
+      .select("storage_key,document_url,is_private")
+      .eq(resource.idColumn, resolved.id)
+      .maybeSingle();
+    if (lookupError) return NextResponse.json({ detail: "Unable to verify attachment visibility." }, { status: 500 });
+    if (current && current.is_private !== parsedData.is_private && (current.storage_key || current.document_url)) {
+      return NextResponse.json(
+        { detail: "Use the secure visibility endpoint to move the attachment between public and private storage." },
+        { status: 409 },
+      );
+    }
+  }
+
   const { data, error } = await admin
     .from(resource.table)
     .update(updatePayload)
@@ -319,11 +355,53 @@ export async function DELETE(
   }
 
   const admin = createSupabaseAdminClient();
+  const documentResource = [
+    "investor_kit_documents",
+    "investor_dividends",
+    "investor_content",
+  ].includes(resource.table);
+  let existingDocument: Record<string, unknown> | null = null;
+
+  if (documentResource) {
+    const columns = resource.table === "investor_content"
+      ? "storage_key,document_url,is_private"
+      : "storage_key,document_url";
+    const { data, error: lookupError } = await admin
+      .from(resource.table)
+      .select(columns)
+      .eq(resource.idColumn, resolved.id)
+      .maybeSingle();
+    if (lookupError) return NextResponse.json({ detail: "Unable to verify document storage before deletion." }, { status: 500 });
+    existingDocument = data as Record<string, unknown> | null;
+    if (existingDocument && !existingDocument.storage_key && existingDocument.document_url) {
+      return NextResponse.json(
+        { detail: "This attachment is still in legacy file storage. Migrate it before deleting the record." },
+        { status: 409 },
+      );
+    }
+  }
+
   const { error } = await admin
     .from(resource.table)
     .delete()
     .eq(resource.idColumn, resolved.id);
   if (error) return badRequest(error.message);
 
-  return NextResponse.json({ success: true }, { status: 200 });
+  let storageCleanupPending = false;
+  if (existingDocument?.storage_key && typeof existingDocument.storage_key === "string") {
+    const bucket = resource.table === "investor_content" && existingDocument.is_private === false
+      ? "eden-bounty-public"
+      : "eden-bounty-private";
+    const { error: storageError } = await admin.storage.from(bucket).remove([existingDocument.storage_key]);
+    storageCleanupPending = Boolean(storageError);
+    if (storageError) {
+      console.error("Investor document storage cleanup failed after record deletion", {
+        table: resource.table,
+        bucket,
+        code: storageError.name ?? null,
+      });
+    }
+  }
+
+  return NextResponse.json({ success: true, storage_cleanup_pending: storageCleanupPending }, { status: 200 });
 }
