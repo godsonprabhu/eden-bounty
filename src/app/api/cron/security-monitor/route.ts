@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getSupabaseProviderLogSummary } from "@/lib/security/supabase-provider-logs";
+import { getVercelDeploymentSummary } from "@/lib/security/vercel-deployment-telemetry";
 import { detectSecurityIncidents } from "@/lib/security/detect-incidents";
 import { sendMonitorAlert } from "@/lib/security/send-monitor-alert";
 
@@ -30,18 +31,19 @@ export async function GET(request: Request) {
   let finalStatus: "SUCCEEDED" | "DEGRADED" | "FAILED" = "FAILED";
   try {
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-    const [securityResult, provider] = await Promise.all([
+    const [securityResult, provider, vercel] = await Promise.all([
       admin.from("security_monitor_events")
         .select("event_type,metadata")
         .gte("occurred_at", since)
         .limit(5000),
       getSupabaseProviderLogSummary(),
+      getVercelDeploymentSummary(),
     ]);
     if (securityResult.error) {
       return NextResponse.json({ detail: "Security event query failed." }, { status: 503, headers: { "Cache-Control": "no-store" } });
     }
 
-    const detected = detectSecurityIncidents({ provider, securityEvents: securityResult.data ?? [] });
+    const detected = detectSecurityIncidents({ provider, vercel, securityEvents: securityResult.data ?? [] });
     let incidentsRecorded = 0;
     let alertsSent = 0;
     let alertFailures = 0;
@@ -85,11 +87,12 @@ export async function GET(request: Request) {
       }
     }
 
-    finalStatus = alertFailures || provider.status !== "available" ? "DEGRADED" : "SUCCEEDED";
+    finalStatus = alertFailures || provider.status !== "available" || vercel.status !== "available" ? "DEGRADED" : "SUCCEEDED";
     return NextResponse.json({
       status: finalStatus === "DEGRADED" ? "degraded" : "ok",
       providerTelemetry: provider.status,
-      rulesEvaluated: 5,
+      vercelDeploymentTelemetry: vercel.status,
+      rulesEvaluated: 6,
       incidentsDetected: detected.length,
       incidentsRecorded,
       alertsSent,
