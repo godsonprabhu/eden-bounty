@@ -105,3 +105,28 @@ test("escalates high-volume authentication failure bursts", () => {
   assert.equal(incidents.length, 1);
   assert.equal(incidents[0].severity, "HIGH");
 });
+
+test("detects unusually high private investor document-link issuance", () => {
+  const securityEvents = Array.from({ length: 30 }, () => ({
+    event_type: "STORAGE_OBJECT_SIGNED_URL_ISSUED",
+    actor_id: "investor-a",
+    role: "INVESTOR",
+    metadata: { resource: "investor_document" },
+  }));
+  const incidents = detectSecurityIncidents({ provider: emptyProvider, vercel: healthyVercel, securityEvents });
+  assert.equal(incidents.length, 1);
+  assert.equal(incidents[0].fingerprint, "application:investor-document-url-volume:v1");
+  assert.equal(incidents[0].severity, "MEDIUM");
+  assert.equal(incidents[0].metadata.highest_actor_signed_url_count, 30);
+});
+
+test("does not count admin links or unrelated signed URLs as investor downloads", () => {
+  const securityEvents = Array.from({ length: 40 }, (_, index) => ({
+    event_type: "STORAGE_OBJECT_SIGNED_URL_ISSUED",
+    actor_id: "actor-a",
+    role: index % 2 ? "ADMIN" : "INVESTOR",
+    metadata: { resource: index % 2 ? "investor_document" : "company_media" },
+  }));
+  const incidents = detectSecurityIncidents({ provider: emptyProvider, vercel: healthyVercel, securityEvents });
+  assert.equal(incidents.length, 0);
+});
