@@ -31,20 +31,36 @@ export async function GET(request: Request) {
   let finalStatus: "SUCCEEDED" | "DEGRADED" | "FAILED" = "FAILED";
   try {
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-    const [securityResult, provider, vercel] = await Promise.all([
+    const [securityResult, auditDownloadResult, provider, vercel] = await Promise.all([
       admin.from("security_monitor_events")
         .select("event_type,actor_id,role,metadata")
         .gte("occurred_at", since)
         .order("occurred_at", { ascending: false })
         .limit(5000),
+      admin.from("audit_logs")
+        .select("action,actor_email,new_state")
+        .in("action", ["INVESTOR_DOCUMENT_DOWNLOAD_REQUESTED", "INVESTOR_KIT_DOCUMENT_DOWNLOAD_REQUESTED"])
+        .gte("timestamp", since)
+        .order("timestamp", { ascending: false })
+        .limit(5000),
       getSupabaseProviderLogSummary(),
       getVercelDeploymentSummary(),
     ]);
-    if (securityResult.error) {
+    if (securityResult.error || auditDownloadResult.error) {
       return NextResponse.json({ detail: "Security event query failed." }, { status: 503, headers: { "Cache-Control": "no-store" } });
     }
 
-    const detected = detectSecurityIncidents({ provider, vercel, securityEvents: securityResult.data ?? [] });
+    const downloadRequestEvents = (auditDownloadResult.data ?? []).map((row) => ({
+      event_type: row.action,
+      actor_id: row.actor_email,
+      role: "INVESTOR",
+      metadata: row.new_state,
+    }));
+    const detected = detectSecurityIncidents({
+      provider,
+      vercel,
+      securityEvents: [...(securityResult.data ?? []), ...downloadRequestEvents],
+    });
     let incidentsRecorded = 0;
     let alertsSent = 0;
     let alertFailures = 0;
