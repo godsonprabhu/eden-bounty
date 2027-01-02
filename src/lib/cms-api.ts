@@ -5,6 +5,8 @@
 
 // Always use the same-origin Next.js rewrite so session cookies remain first-party.
 const API_BASE_URL = "";
+const PRIVATE_INVESTOR_BUCKET = "eden-bounty-private";
+const PUBLIC_INVESTOR_BUCKET = "eden-bounty-public";
 
 // ----------------------------------------------------------------------
 // CSRF token management
@@ -277,13 +279,14 @@ async function uploadPrivateInvestorFile(
   prefix: string,
   file: File,
   csrfToken: string | null,
+  bucket = PRIVATE_INVESTOR_BUCKET,
 ): Promise<PrivateStorageUploadResult> {
   const form = new FormData();
   form.append("file", file);
   const headers: Record<string, string> = { Accept: "application/json" };
   if (csrfToken) headers["X-CSRF-Token"] = csrfToken;
 
-  const res = await fetch(`${API_BASE_URL}/api/admin/storage/${prefix}`, {
+  const res = await fetch(`${API_BASE_URL}/api/admin/storage/${prefix}?bucket=${encodeURIComponent(bucket)}`, {
     method: "POST",
     headers,
     credentials: "include",
@@ -295,9 +298,10 @@ async function uploadPrivateInvestorFile(
 async function deletePrivateInvestorFile(
   storageKey: string,
   csrfToken: string | null,
+  bucket = PRIVATE_INVESTOR_BUCKET,
 ): Promise<void> {
   const encodedPath = storageKey.split("/").map(encodeURIComponent).join("/");
-  const res = await fetch(`${API_BASE_URL}/api/admin/storage/${encodedPath}`, {
+  const res = await fetch(`${API_BASE_URL}/api/admin/storage/${encodedPath}?bucket=${encodeURIComponent(bucket)}`, {
     method: "DELETE",
     headers: makeHeaders(csrfToken, false),
     credentials: "include",
