@@ -88,3 +88,9 @@ For both provider integrations:
 An unavailable or unconfigured source is not a zero-event result and must never be displayed as a clean security result.
 
 Provider telemetry is separate from application audit events; do not add the counts together. The dashboard and report endpoints remain restricted to authenticated SUPER_ADMIN users and responses are marked `no-store`.
+
+### Supabase-native investor document download path
+
+The Supabase-native `investor_documents` table now has a same-origin Next.js download handler at `/api/portal/investor/documents/[id]/download`. It requires an active Supabase-authenticated INVESTOR session, selects the document by both document ID and the authenticated investor ID, and requires the record to be published. It then issues a 60-second signed URL from the private `eden-bounty-private` bucket and records `STORAGE_OBJECT_SIGNED_URL_ISSUED` with `resource: investor_document`. The event records URL issuance only; it does not confirm that the file was fetched or saved.
+
+The investor documents page now links to this same-origin handler instead of the legacy FastAPI download URL. This covers only records already represented in Supabase's `investor_documents` table with valid objects in the private bucket. It does not migrate legacy FastAPI filesystem files or replace the legacy Investor Kit, dividend, and investor-content upload workflows. Those workflows remain migration blockers until their upload, replacement, detach, visibility, and download operations are moved together and existing file bytes are made available.
