@@ -25,7 +25,7 @@ export async function GET(request: Request) {
 
   let query = auth.supabase
     .from("investor_content")
-    .select("id,section,title,financial_year,category,description,metrics,agenda,event_date,priority,status,is_published,published_at,document_url,document_filename,document_size,storage_key,is_private,display_order,created_at,updated_at")
+    .select("id,section,title,financial_year,category,description,metrics,agenda,event_date,priority,status,is_published,published_at,document_url,document_filename,document_size,storage_key,is_private,migration_status,display_order,created_at,updated_at")
     .eq("is_published", true)
     .eq("status", "PUBLISHED")
     .order("display_order", { ascending: true })
@@ -51,6 +51,7 @@ export async function GET(request: Request) {
       ? `/api/portal/investor/content/${item.id}/download`
       : null,
     storage_status: storage_key ? "READY" : item.document_url ? "LEGACY_STORAGE" : "NO_FILE",
+    has_document: Boolean(storage_key || item.document_url),
   }));
 
   return NextResponse.json({ data: safeContent }, {
