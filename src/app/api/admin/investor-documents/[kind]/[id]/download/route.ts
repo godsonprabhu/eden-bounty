@@ -23,6 +23,9 @@ export async function GET(
   }
 
   const config = RESOURCES[kind as keyof typeof RESOURCES];
+  if (kind === "dividends" && auth.user.app_metadata?.role !== "SUPER_ADMIN") {
+    return NextResponse.json({ detail: "Super administrator access required." }, { status: 403 });
+  }
   const admin = createSupabaseAdminClient();
   const { data: document, error } = await admin
     .from(config.table)
