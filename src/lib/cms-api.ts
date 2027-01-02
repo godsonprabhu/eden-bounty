@@ -1041,7 +1041,7 @@ export async function replaceAdminInvestorKitDocumentFile(
       document_size: String(file.size),
     }, token);
     if (current.storage_key) await deletePrivateInvestorFile(current.storage_key, token).catch(() => undefined);
-    return updated;
+    return { ...updated, storage_status: "READY" };
   } catch (error) {
     await deletePrivateInvestorFile(uploaded.path, token).catch(() => undefined);
     throw error;
@@ -1069,7 +1069,7 @@ export async function uploadAdminInvestorDividendDocument(
       document_size: String(file.size),
     }, token);
     if (current.storage_key) await deletePrivateInvestorFile(current.storage_key, token).catch(() => undefined);
-    return updated;
+    return { ...updated, storage_status: "READY" };
   } catch (error) {
     await deletePrivateInvestorFile(uploaded.path, token).catch(() => undefined);
     throw error;
@@ -1090,7 +1090,7 @@ export async function detachAdminInvestorDividendDocument(
     document_size: null,
   }, token);
   if (current.storage_key) await deletePrivateInvestorFile(current.storage_key, token).catch(() => undefined);
-  return updated;
+  return { ...updated, storage_status: "NO_FILE" };
 }
 
 // ----------------------------------------------------------------------
@@ -1284,7 +1284,7 @@ export async function uploadAdminInvestorContentDocument(
     });
     const env = await handleCmsResponse<Envelope<InvestorContentItem>>(res);
     if (current.storage_key) await deletePrivateInvestorFile(current.storage_key, token).catch(() => undefined);
-    return env.data;
+    return { ...env.data, storage_status: "READY", has_document: true };
   } catch (error) {
     await deletePrivateInvestorFile(uploaded.path, token).catch(() => undefined);
     throw error;
@@ -1311,7 +1311,7 @@ export async function detachAdminInvestorContentDocument(
   });
   const env = await handleCmsResponse<Envelope<InvestorContentItem>>(res);
   if (current.storage_key) await deletePrivateInvestorFile(current.storage_key, token).catch(() => undefined);
-  return env.data;
+  return { ...env.data, storage_status: "NO_FILE", has_document: false };
 }
 
 export async function changeAdminInvestorContentVisibility(
