@@ -4,7 +4,7 @@ import { buildProviderLogSql } from "./supabase-provider-logs.ts";
 
 test("classifies provider failures from explicit status and severity fields", () => {
   const sql = buildProviderLogSql("2027-01-01 00:00:00", "2027-01-02 00:00:00");
-  assert.match(sql, /status'\] IN \(400,401,403,429\)/);
+  assert.match(sql, /status'\]\) IN \(400,401,403,429\)/);
   assert.match(sql, /parsed\.error_severity/);
   assert.match(sql, /response\.status_code/);
   assert.doesNotMatch(sql, /match\(lower\(event_message\)/);
