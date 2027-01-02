@@ -233,7 +233,7 @@ export async function GET(request: Request) {
       accountAccessBlocks: securityEvents.filter((event) => event.action === "ACCOUNT_ACCESS_BLOCKED").length,
       sessionExpirationsRecorded: securityEvents.filter((event) => event.action === "SESSION_EXPIRED").length,
       sessionRefreshFailures: securityEvents.filter((event) => event.action === "SESSION_REFRESH_FAILED").length,
-      privateStorageDownloads: securityEvents.filter((event) => event.action === "STORAGE_OBJECT_DOWNLOADED").length,
+      privateStorageSignedUrlsIssued: securityEvents.filter((event) => event.action === "STORAGE_OBJECT_SIGNED_URL_ISSUED").length,
       privateStorageUploads: securityEvents.filter((event) => event.action === "STORAGE_OBJECT_UPLOADED").length,
       privateStorageDeletions: securityEvents.filter((event) => event.action === "STORAGE_OBJECT_DELETED").length,
       investorDocumentListAccesses: securityEvents.filter((event) => event.action === "INVESTOR_DOCUMENT_LIST_ACCESSED").length,
@@ -265,8 +265,6 @@ export async function GET(request: Request) {
       investorFinancialDataAccess: true,
       investorPublishedContentAccess: true,
       investorFileDownloadConfirmation: false,
-      infrastructureLogs: vercelDeployments.status === "available",
-      dataExfiltrationDetection: false,
       thresholdBasedIncidentDetection: incidentDetectionStatus === "available",
     },
   }, { headers: noStore });
