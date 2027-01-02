@@ -52,6 +52,12 @@ The admin private-storage route issues a 60-second signed URL and records `STORA
 
 The investor portal's separate legacy `/investor/documents/{id}/download` path is not yet covered by a verified Next.js download-stream event. Therefore, confirmed investor file-download completion remains explicitly unsupported.
 
+## Investor sensitive-data read-volume signal
+
+The application incident detector groups the latest bounded security-event sample by investor account and raises a review signal when one account generates at least 60 recorded investor document-list, financial-data, or published-content read events in that sample (HIGH at 150). This is a heuristic for unusual read volume, not proof of malicious activity or data exfiltration.
+
+The overview query currently retrieves at most 100 security events from its rolling 24-hour window. A busy system can therefore truncate the sample; the detector records this sample limit in incident metadata. It does not yet provide a complete per-account 24-hour aggregation, export detection, or verified file-download completion. Direct SQL/read auditing remains outside application-event coverage.
+
 ## Free scheduled execution
 
 Vercel Hobby Cron does not support a 15-minute schedule. To avoid a paid-plan dependency, the monitoring branch uses a GitHub Actions scheduled workflow at a 15-minute cadence. GitHub scheduled workflows run from the repository's default branch and can be delayed during periods of high GitHub load; this is best-effort scheduling, not a hard real-time SLA.
