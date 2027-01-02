@@ -13,7 +13,7 @@ type IncidentInput = {
 export function detectSecurityIncidents(input: {
   provider: ProviderLogSummary;
   vercel?: VercelDeploymentSummary;
-  securityEvents: Array<{ event_type: string; metadata?: unknown }>;
+  securityEvents: Array<{ event_type: string; actor_id?: string | null; metadata?: unknown }>;
 }): IncidentInput[] {
   const detected: IncidentInput[] = [];
   const { provider, vercel, securityEvents } = input;
@@ -76,6 +76,37 @@ export function detectSecurityIncidents(input: {
       severity: failedInvestorReads >= 20 ? "HIGH" : "MEDIUM",
       source: "APPLICATION_SECURITY_EVENTS",
       metadata: { failed_investor_reads_24h: failedInvestorReads, threshold: 5 },
+    });
+  }
+
+  // Detect unusually high investor sensitive-data read volume per account.
+  // The monitor supplies at most 100 recent security events, so this is a bounded
+  // signal, not a complete export/download audit or proof of exfiltration.
+  const investorReadTypes = new Set([
+    "INVESTOR_DOCUMENT_LIST_ACCESSED",
+    "INVESTOR_FINANCIAL_DATA_ACCESSED",
+    "INVESTOR_CONTENT_ACCESSED",
+  ]);
+  const readsByActor = new Map<string, number>();
+  for (const event of securityEvents) {
+    if (!investorReadTypes.has(event.event_type) || !event.actor_id) continue;
+    readsByActor.set(event.actor_id, (readsByActor.get(event.actor_id) ?? 0) + 1);
+  }
+  const highestInvestorReadCount = Math.max(0, ...readsByActor.values());
+  if (highestInvestorReadCount >= 60) {
+    detected.push({
+      fingerprint: "application:investor-sensitive-read-volume:v1",
+      title: "Unusually high investor data-read volume",
+      description: "One investor account generated an unusually high number of sensitive-data read events in the bounded monitoring sample. Validate the account activity and business context; this signal does not prove data exfiltration.",
+      severity: highestInvestorReadCount >= 150 ? "HIGH" : "MEDIUM",
+      source: "APPLICATION_SECURITY_EVENTS",
+      metadata: {
+        highest_actor_read_count: highestInvestorReadCount,
+        threshold: 60,
+        actors_over_threshold: [...readsByActor.values()].filter((value) => value >= 60).length,
+        sample_limit: 100,
+        sample_scope: "latest 100 security events in rolling 24-hour query",
+      },
     });
   }
 
