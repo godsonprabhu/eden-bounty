@@ -985,7 +985,7 @@ export async function uploadAdminInvestorKitDocumentFile(
     token,
   );
   try {
-    return await createAdminInvestorKitDocument(investorId, {
+    const created = await createAdminInvestorKitDocument(investorId, {
       title: meta.title.trim(),
       category: meta.category?.trim() || "Investor Pack",
       financial_year: meta.financial_year ?? null,
@@ -995,6 +995,14 @@ export async function uploadAdminInvestorKitDocumentFile(
       storage_key: uploaded.path,
       is_published: true,
     }, token);
+    try {
+      return await updateAdminInvestorKitDocument(created.id, {
+        document_url: getAdminKitDocumentDownloadUrl(created.id),
+      }, token);
+    } catch (error) {
+      await deleteAdminInvestorKitDocument(created.id, token).catch(() => undefined);
+      throw error;
+    }
   } catch (error) {
     await deletePrivateInvestorFile(uploaded.path, token).catch(() => undefined);
     throw error;
@@ -1016,7 +1024,7 @@ export async function replaceAdminInvestorKitDocumentFile(
   try {
     const updated = await updateAdminInvestorKitDocument(id, {
       storage_key: uploaded.path,
-      document_url: "",
+      document_url: getAdminKitDocumentDownloadUrl(id),
       document_filename: file.name,
       document_size: String(file.size),
     }, token);
@@ -1043,7 +1051,7 @@ export async function uploadAdminInvestorDividendDocument(
   try {
     const updated = await updateAdminInvestorDividend(dividendId, {
       storage_key: uploaded.path,
-      document_url: "",
+      document_url: getAdminDividendDocumentDownloadUrl(dividendId),
       document_filename: file.name,
       document_size: String(file.size),
     }, token);
@@ -1253,7 +1261,7 @@ export async function uploadAdminInvestorContentDocument(
       credentials: "include",
       body: JSON.stringify({
         storage_key: uploaded.path,
-        document_url: "",
+        document_url: getAdminInvestorContentDownloadUrl(id),
         document_filename: file.name,
         document_size: String(file.size),
         is_private: isPrivate,
