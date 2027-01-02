@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 const PRIVATE_BUCKET = "eden-bounty-private";
+const PUBLIC_BUCKET = "eden-bounty-public";
 const SIGNED_URL_TTL_SECONDS = 60;
 const UUID_PATTERN = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
@@ -22,7 +23,7 @@ export async function createInvestorDocumentDownloadResponse(
   const admin = createSupabaseAdminClient();
   let query = admin
     .from(table)
-    .select("id,storage_key,document_filename,is_published")
+    .select("id,storage_key,document_filename,is_published,is_private")
     .eq("id", documentId)
     .eq("is_published", true);
 
@@ -44,6 +45,13 @@ export async function createInvestorDocumentDownloadResponse(
       { detail: "This document is not yet available in secure cloud storage." },
       { status: 409, headers: { "Cache-Control": "no-store, private" } },
     );
+  }
+
+  if (table === "investor_content" && document.is_private === false) {
+    const { data: publicFile } = admin.storage.from(PUBLIC_BUCKET).getPublicUrl(document.storage_key);
+    return NextResponse.redirect(publicFile.publicUrl, {
+      headers: { "Cache-Control": "no-store, private", "Referrer-Policy": "no-referrer" },
+    });
   }
 
   const filename = (document.document_filename || "investor-document.pdf")
