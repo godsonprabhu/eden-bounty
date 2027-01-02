@@ -76,6 +76,7 @@ jobs:
             supabase/migrations/20270101240000_security_monitor_investor_document_events.sql \
             supabase/migrations/20270101250000_security_monitor_investor_sensitive_data_events.sql \
             supabase/migrations/20270101260000_security_monitor_alert_delivery.sql
+            supabase/migrations/20270101270000_security_monitor_cron_lease.sql
           do
             echo "Applying $migration"
             psql -h localhost -U postgres -d monitoring_ci -v ON_ERROR_STOP=1 -f "$migration"
@@ -138,6 +139,20 @@ jobs:
             SELECT occurrence_count INTO triage_count
               FROM public.security_monitor_incidents WHERE fingerprint = 'ci-fingerprint';
             IF triage_count <> 2 THEN RAISE EXCEPTION 'Triage update must not increment recurrence count'; END IF;
+          END $body$;
+
+          DO $body$
+          DECLARE first_claim boolean; overlapping_claim boolean; release_ok boolean; second_claim boolean;
+          BEGIN
+            SELECT public.claim_security_monitor_lease('00000000-0000-4000-8000-000000000001', 240) INTO first_claim;
+            IF first_claim IS DISTINCT FROM true THEN RAISE EXCEPTION 'First monitor lease claim should succeed'; END IF;
+            SELECT public.claim_security_monitor_lease('00000000-0000-4000-8000-000000000002', 240) INTO overlapping_claim;
+            IF overlapping_claim IS DISTINCT FROM false THEN RAISE EXCEPTION 'Overlapping monitor lease claim should be rejected'; END IF;
+            SELECT public.release_security_monitor_lease('00000000-0000-4000-8000-000000000001', 'SUCCEEDED') INTO release_ok;
+            IF release_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'Monitor lease release should succeed'; END IF;
+            SELECT public.claim_security_monitor_lease('00000000-0000-4000-8000-000000000002', 240) INTO second_claim;
+            IF second_claim IS DISTINCT FROM true THEN RAISE EXCEPTION 'New lease should succeed after release'; END IF;
+            PERFORM public.release_security_monitor_lease('00000000-0000-4000-8000-000000000002', 'SUCCEEDED');
           END $body$;
 
           DO $body$
