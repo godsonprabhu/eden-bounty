@@ -39,10 +39,14 @@ export async function GET(
   if ("error" in auth) return auth.error;
 
   const { id } = await context.params;
+  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) {
+    return NextResponse.json({ detail: "Document not found." }, { status: 404 });
+  }
+
   const admin = createSupabaseAdminClient();
   const { data: document, error: documentError } = await admin
     .from("investor_documents")
-    .select("id,storage_key,original_filename,content_type,is_published")
+    .select("storage_key,original_filename")
     .eq("id", id)
     .eq("investor_id", auth.user.id)
     .eq("is_published", true)
