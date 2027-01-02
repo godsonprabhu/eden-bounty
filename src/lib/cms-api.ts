@@ -390,12 +390,14 @@ export async function deleteAdminInvestorContent(
   csrfToken: string | null
 ): Promise<void> {
   const token = await ensureCsrfToken(csrfToken);
-  const res = await fetch(`${API_BASE_URL}/api/admin/cms/investor-content/${id}`, {
+  const current = await fetchAdminCmsRecord<InvestorContentItem>(`investor-content/${encodeURIComponent(id)}`, token);
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/investor-content/${encodeURIComponent(id)}`, {
     method: "DELETE",
     headers: makeHeaders(token, true),
     credentials: "include",
   });
   await handleCmsResponse(res);
+  if (current.storage_key) await deletePrivateInvestorFile(current.storage_key, token).catch(() => undefined);
 }
 
 // ----------------------------------------------------------------------
