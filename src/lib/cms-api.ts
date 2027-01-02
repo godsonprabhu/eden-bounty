@@ -835,12 +835,14 @@ export async function deleteAdminInvestorKitDocument(
   csrfToken: string | null
 ): Promise<void> {
   const token = await ensureCsrfToken(csrfToken);
-  const res = await fetch(`${API_BASE_URL}/api/admin/cms/kit-documents/${id}`, {
+  const current = await fetchAdminCmsRecord<InvestorKitDocumentItem>(`kit-documents/${encodeURIComponent(id)}`, token);
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/kit-documents/${encodeURIComponent(id)}`, {
     method: "DELETE",
     headers: makeHeaders(token, true),
     credentials: "include",
   });
   await handleCmsResponse(res);
+  if (current.storage_key) await deletePrivateInvestorFile(current.storage_key, token).catch(() => undefined);
 }
 
 export async function togglePublishInvestorKitDocument(
@@ -907,12 +909,14 @@ export async function deleteAdminInvestorDividend(
   csrfToken: string | null
 ): Promise<void> {
   const token = await ensureCsrfToken(csrfToken);
-  const res = await fetch(`${API_BASE_URL}/api/admin/cms/dividends/${id}`, {
+  const current = await fetchAdminCmsRecord<InvestorDividendItem>(`dividends/${encodeURIComponent(id)}`, token);
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/dividends/${encodeURIComponent(id)}`, {
     method: "DELETE",
     headers: makeHeaders(token, true),
     credentials: "include",
   });
   await handleCmsResponse(res);
+  if (current.storage_key) await deletePrivateInvestorFile(current.storage_key, token).catch(() => undefined);
 }
 
 export async function togglePublishInvestorDividend(
