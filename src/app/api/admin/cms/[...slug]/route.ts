@@ -48,6 +48,30 @@ function unprocessable(detail: string) {
   return NextResponse.json({ detail }, { status: 422 });
 }
 
+function normalizeAdminDocumentRecord(table: string, value: unknown) {
+  if (!value || typeof value !== "object") return value;
+  const record = value as Record<string, unknown>;
+  const kinds: Record<string, string> = {
+    investor_kit_documents: "kit-documents",
+    investor_dividends: "dividends",
+    investor_content: "investor-content",
+  };
+  const kind = kinds[table];
+  if (!kind) return value;
+
+  const storageReady = typeof record.storage_key === "string" && record.storage_key.length > 0;
+  const legacyAttachment = typeof record.document_url === "string" && record.document_url.length > 0;
+  const id = typeof record.id === "string" ? record.id : "";
+  return {
+    ...record,
+    document_url: storageReady && id
+      ? `/api/admin/investor-documents/${kind}/${encodeURIComponent(id)}/download`
+      : null,
+    storage_status: storageReady ? "READY" : legacyAttachment ? "LEGACY_STORAGE" : "NO_FILE",
+    has_document: storageReady || legacyAttachment,
+  };
+}
+
 // ----------------------------------------------------------------------
 // GET (read-only, no CSRF required)
 // ----------------------------------------------------------------------
@@ -82,8 +106,12 @@ export async function GET(
   const { data, error } = await query;
   if (error) return badRequest(error.message);
 
+  const normalized = (data ?? []).map((record: unknown) =>
+    normalizeAdminDocumentRecord(resource.table, record)
+  );
+
   return NextResponse.json({
-    data: resolved.id ? (data?.[0] ?? null) : (data ?? []),
+    data: resolved.id ? (normalized[0] ?? null) : normalized,
   });
 }
 
