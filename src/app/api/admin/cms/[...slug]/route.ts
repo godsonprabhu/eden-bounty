@@ -286,8 +286,9 @@ export async function PATCH(
     return unprocessable("Invalid payload.");
   }
 
+  const parsedData = parsed.data as Record<string, unknown>;
   const updatePayload: Record<string, unknown> = {
-    ...(parsed.data as Record<string, unknown>),
+    ...parsedData,
     updated_at: new Date().toISOString(),
   };
 
@@ -296,14 +297,14 @@ export async function PATCH(
   }
 
   const admin = createSupabaseAdminClient();
-  if (resource.table === "investor_content" && typeof parsed.data.is_private === "boolean") {
+  if (resource.table === "investor_content" && typeof parsedData.is_private === "boolean") {
     const { data: current, error: lookupError } = await admin
       .from("investor_content")
       .select("storage_key,document_url,is_private")
       .eq(resource.idColumn, resolved.id)
       .maybeSingle();
     if (lookupError) return NextResponse.json({ detail: "Unable to verify attachment visibility." }, { status: 500 });
-    if (current && current.is_private !== parsed.data.is_private && (current.storage_key || current.document_url)) {
+    if (current && current.is_private !== parsedData.is_private && (current.storage_key || current.document_url)) {
       return NextResponse.json(
         { detail: "Use the secure visibility endpoint to move the attachment between public and private storage." },
         { status: 409 },
