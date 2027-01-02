@@ -1335,24 +1335,19 @@ export async function changeAdminInvestorContentVisibility(
   csrfToken: string | null
 ): Promise<InvestorContentItem> {
   const token = await ensureCsrfToken(csrfToken);
-  const headers: Record<string, string> = {
-    Accept: "application/json",
-    "Content-Type": "application/json",
-  };
-  if (token) {
-    headers["X-CSRF-Token"] = token;
-  }
+  const current = await fetchAdminCmsRecord<InvestorContentItem>(`investor-content/${encodeURIComponent(id)}`, token);
+  ensureLegacyDocumentMigrated(current);
 
   const res = await fetch(
-    `${API_BASE_URL}/api/admin/cms/investor-content/${encodeURIComponent(id)}/visibility`,
+    `${API_BASE_URL}/api/admin/investor-documents/investor-content/${encodeURIComponent(id)}/visibility`,
     {
-      method: "PATCH",
-      headers,
+      method: "POST",
+      headers: makeHeaders(token, true),
       credentials: "include",
       body: JSON.stringify({ is_private: isPrivate }),
-    }
+    },
   );
-  const env = (await handleCmsResponse(res)) as Envelope<InvestorContentItem>;
+  const env = await handleCmsResponse<Envelope<InvestorContentItem>>(res);
   return env.data;
 }
 
