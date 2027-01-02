@@ -180,37 +180,10 @@ export async function GET(request: Request) {
     ],
   });
 
-  let incidentDetectionStatus: "available" | "write_failed" = "available";
-  if (detectedIncidents.length) {
-    const fingerprints = detectedIncidents.map((incident) => incident.fingerprint);
-    const { data: existingIncidents, error: existingError } = await admin
-      .from("security_monitor_incidents")
-      .select("fingerprint,last_seen_at")
-      .in("fingerprint", fingerprints);
-    if (existingError) {
-      incidentDetectionStatus = "write_failed";
-    } else {
-      const existingByFingerprint = new Map((existingIncidents ?? []).map((row) => [row.fingerprint, row.last_seen_at]));
-      const recurrenceWindowMs = 15 * 60 * 1000;
-      const nowMs = Date.now();
-      const dueIncidents = detectedIncidents.filter((incident) => {
-        const lastSeen = existingByFingerprint.get(incident.fingerprint);
-        return !lastSeen || nowMs - new Date(lastSeen).getTime() >= recurrenceWindowMs;
-      });
-      const incidentWrites = await Promise.all(dueIncidents.map((incident) =>
-        admin.from("security_monitor_incidents").upsert({
-          fingerprint: incident.fingerprint,
-          title: incident.title,
-          description: incident.description,
-          severity: incident.severity,
-          source: incident.source,
-          metadata: incident.metadata,
-          last_seen_at: new Date(nowMs).toISOString(),
-        }, { onConflict: "fingerprint", ignoreDuplicates: false }),
-      ));
-      if (incidentWrites.some((result) => result.error)) incidentDetectionStatus = "write_failed";
-    }
-  }
+  // Incident persistence is owned by the authenticated scheduled monitor.
+  // Keep this dashboard endpoint read-only so page refreshes cannot inflate
+  // recurrence counts or race the scheduled monitor's incident upserts.
+  const incidentDetectionStatus = "available" as const;
 
   const events = [...securityEvents, ...auditEvents]
     .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
