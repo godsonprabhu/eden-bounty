@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireAdminUser } from "@/lib/admin-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getSupabaseProviderLogSummary } from "@/lib/security/supabase-provider-logs";
+import { getVercelDeploymentSummary } from "@/lib/security/vercel-deployment-telemetry";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,7 +35,7 @@ export async function GET(request: Request) {
   const since = new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
   const admin = createSupabaseAdminClient();
 
-  const [incidentResult, securityResult, auditResult] = await Promise.all([
+  const [incidentResult, securityResult, auditResult, providerLogs, vercelDeployments] = await Promise.all([
     admin.from("security_monitor_incidents")
       .select("id,title,description,severity,status,source,fingerprint,first_seen_at,last_seen_at,occurrence_count,assigned_to,resolution")
       .gte("last_seen_at", since).order("last_seen_at", { ascending: false }).limit(1000),
@@ -44,13 +45,14 @@ export async function GET(request: Request) {
     admin.from("audit_logs")
       .select("timestamp,actor_email,action,entity_table,new_state")
       .gte("timestamp", since).order("timestamp", { ascending: false }).limit(2000),
+    getSupabaseProviderLogSummary(),
+    getVercelDeploymentSummary(),
   ]);
 
   if (incidentResult.error || securityResult.error || auditResult.error) {
     return NextResponse.json({ detail: "Report data is unavailable. Verify monitoring migrations and database access." }, { status: 503, headers: { "Cache-Control": "no-store" } });
   }
 
-  const providerLogs = await getSupabaseProviderLogSummary();
   const auditRows = auditResult.data ?? [];
   const databaseActivity = {
     applicationMutationsObserved: auditRows.length,
@@ -82,6 +84,15 @@ export async function GET(request: Request) {
     ["Storage API events", String(providerLogs.storageEvents)],
     ["Log source counts", JSON.stringify(providerLogs.sourceCounts)],
     ["Provider telemetry limitation", providerLogs.limitation ?? "Aggregate counts only; no raw log records exported."],
+    [],
+    ["VERCEL PRODUCTION DEPLOYMENT TELEMETRY (last 24 hours)"],
+    ["Vercel telemetry status", vercelDeployments.status],
+    ["Production deployments", String(vercelDeployments.productionDeployments24h)],
+    ["Failed production deployments", String(vercelDeployments.failedDeployments24h)],
+    ["Active production deployments", String(vercelDeployments.activeDeployments)],
+    ["Latest production deployment state", vercelDeployments.latestProductionState ?? "unknown"],
+    ["Latest production deployment created at", vercelDeployments.latestProductionCreatedAt ?? "unknown"],
+    ["Vercel telemetry limitation", vercelDeployments.limitation ?? "Deployment metadata only; no build logs or private URLs exported."],
     [],
     ["APPLICATION DATABASE ACTIVITY (audit_logs; not direct SQL query audit)"],
     ["Metric", "Count"],
