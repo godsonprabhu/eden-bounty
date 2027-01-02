@@ -93,7 +93,19 @@ export async function GET(request: Request) {
           if (updateError || !sent) alertFailures++;
           else alertsSent++;
         }
-      } else if ((incident.severity === "HIGH" || incident.severity === "CRITICAL") && existing.alert_delivery_status !== "SENT") {
+      } else {
+        // Refresh last_seen_at for every repeated fingerprint. The database
+        // trigger increments occurrence_count atomically when this changes.
+        const { error: recurrenceError } = await admin
+          .from("security_monitor_incidents")
+          .update({
+            last_seen_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", existing.id);
+        if (recurrenceError) throw new Error("Incident recurrence update failed.");
+
+        if ((incident.severity === "HIGH" || incident.severity === "CRITICAL") && existing.alert_delivery_status !== "SENT") {
         const sent = await sendMonitorAlert(incident);
         const { error: updateError } = await admin.from("security_monitor_incidents").update({
           alert_delivery_status: sent ? "SENT" : "FAILED",
@@ -101,6 +113,7 @@ export async function GET(request: Request) {
         }).eq("id", existing.id);
         if (updateError || !sent) alertFailures++;
         else alertsSent++;
+        }
       }
     }
 
