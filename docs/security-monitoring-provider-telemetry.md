@@ -1,15 +1,17 @@
-# Supabase provider telemetry configuration
+# Eden Bounty security monitoring provider telemetry
 
-The security-monitoring dashboard and CSV report can ingest aggregate platform telemetry from the Supabase Management API.
+## Supabase provider telemetry
 
-## Required server-side environment variables
+The security-monitoring dashboard, scheduled detector and CSV report ingest aggregate platform telemetry from the Supabase Management API.
+
+### Required server-side environment variables
 
 - `SUPABASE_PROJECT_REF`: the Supabase project reference for Eden Bounty.
 - `SUPABASE_ACCESS_TOKEN`: a Supabase Management API personal/fine-grained access token with the `analytics_logs_read` permission for this project.
 
-Configure both only in the Vercel server-side environment for the intended deployment. Never use a `NEXT_PUBLIC_` prefix, commit the token, expose it to browser code, or place it in a client request.
+Configure both only as server-side environment variables. Never use a `NEXT_PUBLIC_` prefix, commit the token, expose it to browser code, or place it in a client request.
 
-## What is collected
+### What is collected
 
 The integration requests a bounded rolling 24-hour window and returns aggregate counts only:
 
@@ -21,18 +23,48 @@ The integration requests a bounded rolling 24-hour window and returns aggregate 
 
 Raw provider log messages, SQL statements, source IP addresses, email addresses, and access tokens are not returned to the monitoring UI or CSV report.
 
+## Vercel production deployment telemetry
+
+The monitor reads deployment metadata from the Vercel REST API `GET /v7/deployments`, filtered to the configured project and production target.
+
+### Required server-side environment variables
+
+- `VERCEL_TOKEN`: Vercel access token with read access to the Eden Bounty project deployments.
+- `VERCEL_PROJECT_ID`: the Vercel project ID (the `prj_` identifier).
+- `VERCEL_TEAM_ID`: optional team ID when the token is not already scoped to the project/team.
+
+Keep all three server-side. Never use a `NEXT_PUBLIC_` prefix or commit token values.
+
+### What is collected
+
+Only deployment metadata is retained in the monitor response:
+
+- Number of production deployments in the last 24 hours.
+- Number of failed production deployments in the last 24 hours.
+- Number of active deployments.
+- Latest production deployment state and creation time.
+
+Build logs, deployment source, private deployment URLs, environment variables and credentials are not collected or exported. Failed deployment detection is an operational signal, not proof of a security incident.
+
+## Free scheduled execution
+
+Vercel Hobby Cron does not support a 15-minute schedule. To avoid a paid-plan dependency, the monitoring branch uses a GitHub Actions scheduled workflow at a 15-minute cadence. GitHub scheduled workflows run from the repository's default branch and can be delayed during periods of high GitHub load; this is best-effort scheduling, not a hard real-time SLA.
+
+Required GitHub configuration before activation:
+
+- Repository secret `CRON_SECRET`: the same high-entropy value configured in the deployed server environment.
+- Repository variable `SECURITY_MONITOR_URL`: `https://edenbounty.org` or `https://www.edenbounty.org`.
+
+The workflow sends only an authenticated request to the monitor endpoint. It does not receive or store provider tokens. It becomes active on the default branch only after the reviewed workflow is merged there. No paid Vercel upgrade is required.
+
 ## Status interpretation
 
+For both provider integrations:
+
 - `available`: provider telemetry was queried successfully.
-- `not_configured`: one or both environment variables are absent.
+- `not_configured`: required environment variables are absent.
 - `unavailable`: the API rejected the request, timed out, or returned an invalid response.
 
-An unavailable or unconfigured source is not a zero-event result. It must be displayed as unavailable, not as a clean security result.
+An unavailable or unconfigured source is not a zero-event result and must never be displayed as a clean security result.
 
-## Operational notes
-
-- The token must be scoped to the correct project and have `analytics_logs_read`.
-- The integration uses the current unified logs endpoint `/analytics/endpoints/logs` and ClickHouse SQL.
-- Each query covers at most 24 hours, as required by the Management API.
-- Provider telemetry is separate from application audit events; do not add the two counts together.
-- The dashboard/report endpoint remains restricted to authenticated SUPER_ADMIN users and responses are marked `no-store`.
+Provider telemetry is separate from application audit events; do not add the counts together. The dashboard and report endpoints remain restricted to authenticated SUPER_ADMIN users and responses are marked `no-store`.
