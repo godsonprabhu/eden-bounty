@@ -8,7 +8,7 @@ export async function GET() {
 
   const { data, error } = await auth.supabase
     .from("investor_kit_documents")
-    .select("id,investor_id,title,description,category,financial_year,document_url,document_filename,document_size,is_published,published_at,display_order,created_at,updated_at")
+    .select("id,investor_id,title,description,category,financial_year,document_url,document_filename,document_size,storage_key,is_published,published_at,display_order,created_at,updated_at")
     .eq("investor_id", auth.user.id)
     .eq("is_published", true)
     .order("financial_year", { ascending: false })
@@ -38,7 +38,15 @@ export async function GET() {
     return NextResponse.json({ detail: "Unable to audit Investor Kit access. Please try again." }, { status: 503 });
   }
 
-  return NextResponse.json({ data: data ?? [] }, {
+  const safeDocuments = (data ?? []).map(({ storage_key, ...document }) => ({
+    ...document,
+    document_url: storage_key
+      ? `/api/portal/investor/kit-documents/${document.id}/download`
+      : null,
+    storage_status: storage_key ? "READY" : document.document_url ? "LEGACY_STORAGE" : "NO_FILE",
+  }));
+
+  return NextResponse.json({ data: safeDocuments }, {
     headers: { "Cache-Control": "no-store, private" },
   });
 }
