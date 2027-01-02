@@ -85,6 +85,7 @@ const investorContentInsert = insertSchema({
   document_url: nullableString,
   document_filename: z.string().max(255).optional().nullable(),
   document_size: z.string().max(50).optional().nullable(),
+  storage_key: z.string().max(255).optional().nullable(),
   cover_image_url: nullableString,
   display_order: z.coerce.number().int().min(0).optional().nullable(),
   is_private: z.boolean().optional(),
@@ -375,6 +376,7 @@ const investorKitDocumentsInsert = insertSchema({
   document_url: nullableString,
   document_filename: z.string().max(255).optional().nullable(),
   document_size: z.string().max(50).optional().nullable(),
+  storage_key: z.string().max(120).optional().nullable(),
   is_published: z.boolean().optional(),
   display_order: z.coerce.number().int().min(0).optional().nullable(),
 });
@@ -396,7 +398,7 @@ export const investorKitDocumentsResource: CmsResourceConfig = {
   idColumn: "id",
   getColumns: [
     "id", "investor_id", "title", "description", "category", "financial_year", "document_url",
-    "document_filename", "document_size", "is_published", "published_at", "display_order",
+    "document_filename", "document_size", "storage_key", "is_published", "published_at", "display_order",
     "created_at", "updated_at",
   ],
   insertableFields: [
