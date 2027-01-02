@@ -19,7 +19,7 @@ function sanitizeFilename(name: string): string {
 async function recordStorageSecurityEvent(
   actorId: string,
   actorEmail: string | undefined,
-  eventType: "STORAGE_OBJECT_DOWNLOADED" | "STORAGE_OBJECT_UPLOADED" | "STORAGE_OBJECT_DELETED",
+  eventType: "STORAGE_OBJECT_SIGNED_URL_ISSUED" | "STORAGE_OBJECT_UPLOADED" | "STORAGE_OBJECT_DELETED",
   objectPath: string,
   metadata: Record<string, unknown> = {},
 ) {
@@ -62,7 +62,10 @@ export async function GET(_request: Request, context: { params: Promise<{ slug: 
     return NextResponse.json({ detail: "File not found or unable to sign URL." }, { status: 404 });
   }
 
-  await recordStorageSecurityEvent(auth.user.id, auth.user.email, "STORAGE_OBJECT_DOWNLOADED", objectPath, { signed_url_ttl_seconds: 60 });
+  await recordStorageSecurityEvent(auth.user.id, auth.user.email, "STORAGE_OBJECT_SIGNED_URL_ISSUED", objectPath, {
+    signed_url_ttl_seconds: 60,
+    delivery_confirmation: "not_available_signed_url_issuance_only",
+  });
   return NextResponse.redirect(data.signedUrl, { headers: { "Cache-Control": "no-store, private" } });
 }
 
