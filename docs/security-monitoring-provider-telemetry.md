@@ -94,3 +94,16 @@ Provider telemetry is separate from application audit events; do not add the cou
 The Supabase-native `investor_documents` table now has a same-origin Next.js download handler at `/api/portal/investor/documents/[id]/download`. It requires an active Supabase-authenticated INVESTOR session, selects the document by both document ID and the authenticated investor ID, and requires the record to be published. It then issues a 60-second signed URL from the private `eden-bounty-private` bucket and records `STORAGE_OBJECT_SIGNED_URL_ISSUED` with `resource: investor_document`. The event records URL issuance only; it does not confirm that the file was fetched or saved.
 
 The investor documents page now links to this same-origin handler instead of the legacy FastAPI download URL. This covers only records already represented in Supabase's `investor_documents` table with valid objects in the private bucket. It does not migrate legacy FastAPI filesystem files or replace the legacy Investor Kit, dividend, and investor-content upload workflows. Those workflows remain migration blockers until their upload, replacement, detach, visibility, and download operations are moved together and existing file bytes are made available.
+
+### Supabase-native investor document upload and download workflows
+
+New investor document uploads and replacements now use the authenticated Next.js admin storage API and the private `eden-bounty-private` Supabase Storage bucket for:
+- Investor Kit documents.
+- Investor dividend documents.
+- Investor content attachments.
+
+The admin storage mutation endpoint enforces CSRF validation, accepts PDF files only for these investor document paths, limits uploads to 10 MB, sanitizes filenames, and constrains object paths to the three investor document namespaces. Admin CMS metadata stores the resulting `storage_key`; raw object keys are removed from investor-facing API responses. Replacements update the database reference before attempting to remove the old object, and failed metadata writes trigger best-effort cleanup of the newly uploaded object. Deleting or detaching a record also attempts to remove its associated Supabase object.
+
+Investor-facing download routes require an active Supabase INVESTOR session and enforce publication state plus investor ownership for investor-specific kit/dividend documents. Investor content downloads require published content. Admin download routes require an active admin session and preserve the SUPER_ADMIN restriction for dividend records. All signed URLs expire after 60 seconds and signed-URL issuance is recorded as a request event, not proof of successful delivery.
+
+This migration covers **new uploads and replacements**. Existing files whose records have no Supabase `storage_key` remain marked as legacy/unavailable to Supabase-authenticated portal users. Their bytes still need to be copied from the legacy FastAPI filesystem environment before those records can become downloadable. No legacy files have been fabricated, migrated, or deleted by this change. The legacy FastAPI workflows remain available to legacy-authenticated users until the data migration and cutover are separately verified.
