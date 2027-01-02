@@ -68,7 +68,7 @@ function inspectPdf(buffer: Buffer): string | null {
     return "The PDF appears to be incomplete or damaged.";
   }
 
-  const names = /\\/((?:[A-Za-z0-9._+\\-]|#[0-9A-Fa-f]{2})+)/g;
+  const names = /\/((?:[A-Za-z0-9._+#-]|#[0-9A-Fa-f]{2})+)/g;
   for (const match of buffer.toString("latin1").matchAll(names)) {
     const decoded = match[1].replace(/#([0-9A-Fa-f]{2})/g, (_value, hex: string) =>
       String.fromCharCode(Number.parseInt(hex, 16)),
