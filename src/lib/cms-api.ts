@@ -923,6 +923,7 @@ export async function deleteAdminInvestorDividend(
 ): Promise<void> {
   const token = await ensureCsrfToken(csrfToken);
   const current = await fetchAdminCmsRecord<InvestorDividendItem>(`dividends/${encodeURIComponent(id)}`, token);
+  ensureLegacyDocumentMigrated(current);
   const res = await fetch(`${API_BASE_URL}/api/admin/cms/dividends/${encodeURIComponent(id)}`, {
     method: "DELETE",
     headers: makeHeaders(token, true),
@@ -1026,6 +1027,7 @@ export async function replaceAdminInvestorKitDocumentFile(
 ): Promise<InvestorKitDocumentItem> {
   const token = await ensureCsrfToken(csrfToken);
   const current = await fetchAdminCmsRecord<InvestorKitDocumentItem>(`kit-documents/${encodeURIComponent(id)}`, token);
+  ensureLegacyDocumentMigrated(current);
   const uploaded = await uploadPrivateInvestorFile(
     `investor-kit/${encodeURIComponent(current.investor_id)}`,
     file,
@@ -1080,6 +1082,7 @@ export async function detachAdminInvestorDividendDocument(
 ): Promise<InvestorDividendItem> {
   const token = await ensureCsrfToken(csrfToken);
   const current = await fetchAdminCmsRecord<InvestorDividendItem>(`dividends/${encodeURIComponent(dividendId)}`, token);
+  ensureLegacyDocumentMigrated(current);
   const updated = await updateAdminInvestorDividend(dividendId, {
     storage_key: null,
     document_url: null,
@@ -1260,6 +1263,7 @@ export async function uploadAdminInvestorContentDocument(
   const isPrivate = options?.isPrivate ?? true;
   const token = await ensureCsrfToken(options?.csrfToken ?? null);
   const current = await fetchAdminCmsRecord<InvestorContentItem>(`investor-content/${encodeURIComponent(id)}`, token);
+  ensureLegacyDocumentMigrated(current);
   const uploaded = await uploadPrivateInvestorFile(
     `investor-content/${encodeURIComponent(id)}`,
     file,
@@ -1293,6 +1297,7 @@ export async function detachAdminInvestorContentDocument(
 ): Promise<InvestorContentItem> {
   const token = await ensureCsrfToken(csrfToken);
   const current = await fetchAdminCmsRecord<InvestorContentItem>(`investor-content/${encodeURIComponent(id)}`, token);
+  ensureLegacyDocumentMigrated(current);
   const res = await fetch(`${API_BASE_URL}/api/admin/cms/investor-content/${encodeURIComponent(id)}`, {
     method: "PATCH",
     headers: makeHeaders(token, true),
