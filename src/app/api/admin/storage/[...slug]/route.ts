@@ -55,6 +55,31 @@ function isInvestorStoragePath(path: string, prefixOnly = false): boolean {
   return parts.every((part) => Boolean(part) && part !== "." && part !== "..");
 }
 
+const ACTIVE_PDF_NAMES = new Set([
+  "JavaScript", "JS", "Launch", "EmbeddedFile", "EmbeddedFiles",
+  "RichMedia", "SubmitForm", "ImportData",
+]);
+
+function inspectPdf(buffer: Buffer): string | null {
+  if (buffer.subarray(0, 5).toString("ascii") !== "%PDF-") {
+    return "The uploaded file is not a valid PDF.";
+  }
+  if (!buffer.subarray(Math.max(0, buffer.length - 2048)).includes(Buffer.from("%%EOF"))) {
+    return "The PDF appears to be incomplete or damaged.";
+  }
+
+  const names = /\\/((?:[A-Za-z0-9._+\\-]|#[0-9A-Fa-f]{2})+)/g;
+  for (const match of buffer.toString("latin1").matchAll(names)) {
+    const decoded = match[1].replace(/#([0-9A-Fa-f]{2})/g, (_value, hex: string) =>
+      String.fromCharCode(Number.parseInt(hex, 16)),
+    );
+    if (ACTIVE_PDF_NAMES.has(decoded)) {
+      return "PDFs containing scripts, launch actions, embedded files or form submission are not accepted.";
+    }
+  }
+  return null;
+}
+
 export async function GET(_request: Request, context: { params: Promise<{ slug: string[] }> }) {
   const auth = await requireAdminUser();
   if (auth.error) return auth.error;
@@ -114,6 +139,10 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   const safeName = sanitizeFilename(file.name).slice(0, maxFilenameLength) || "document.pdf";
   const storagePath = `${prefix}/${Date.now()}_${safeName}`;
   const buffer = Buffer.from(await file.arrayBuffer());
+  const pdfProblem = inspectPdf(buffer);
+  if (pdfProblem) {
+    return NextResponse.json({ detail: pdfProblem }, { status: 422 });
+  }
 
   const admin = createSupabaseAdminClient();
   const { error } = await admin.storage.from(PRIVATE_BUCKET).upload(storagePath, buffer, {
