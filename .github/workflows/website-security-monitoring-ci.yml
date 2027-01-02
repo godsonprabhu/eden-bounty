@@ -74,7 +74,7 @@ jobs:
             supabase/migrations/20270101220000_security_monitor_account_access_blocked.sql \
             supabase/migrations/20270101230000_security_monitor_storage_events.sql \
             supabase/migrations/20270101240000_security_monitor_investor_document_events.sql \
-            supabase/migrations/20270101250000_security_monitor_investor_sensitive_data_events.sql
+            supabase/migrations/20270101250000_security_monitor_investor_sensitive_data_events.sql \\
             supabase/migrations/20270101260000_security_monitor_alert_delivery.sql
           do
             echo "Applying $migration"
