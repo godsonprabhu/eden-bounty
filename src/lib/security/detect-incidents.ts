@@ -104,8 +104,8 @@ export function detectSecurityIncidents(input: {
         highest_actor_read_count: highestInvestorReadCount,
         threshold: 60,
         actors_over_threshold: [...readsByActor.values()].filter((value) => value >= 60).length,
-        sample_limit: 100,
-        sample_scope: "latest 100 security events in rolling 24-hour query",
+        sample_size: securityEvents.length,
+        sample_scope: "caller-bounded rolling 24-hour security-event query",
       },
     });
   }
