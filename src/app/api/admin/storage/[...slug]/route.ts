@@ -47,13 +47,21 @@ function getExtension(name: string): string {
   return idx >= 0 ? name.slice(idx).toLowerCase() : "";
 }
 
+function isInvestorStoragePath(path: string, prefixOnly = false): boolean {
+  const parts = path.split("/");
+  const allowed = new Set(["investor-kit", "investor-dividends", "investor-content"]);
+  if (parts.length < (prefixOnly ? 2 : 3) || !allowed.has(parts[0])) return false;
+  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(parts[1])) return false;
+  return parts.every((part) => Boolean(part) && part !== "." && part !== "..");
+}
+
 export async function GET(_request: Request, context: { params: Promise<{ slug: string[] }> }) {
   const auth = await requireAdminUser();
   if (auth.error) return auth.error;
 
   const { slug } = await context.params;
   const objectPath = slug.join("/");
-  if (!objectPath || objectPath.includes("..")) {
+  if (!isInvestorStoragePath(objectPath)) {
     return NextResponse.json({ detail: "Invalid file path." }, { status: 400 });
   }
 
@@ -78,7 +86,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
 
   const { slug } = await context.params;
   const prefix = slug.join("/");
-  if (!prefix || prefix.includes("..")) {
+  if (!isInvestorStoragePath(prefix, true)) {
     return NextResponse.json({ detail: "Invalid upload path." }, { status: 400 });
   }
 
@@ -97,7 +105,13 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     return NextResponse.json({ detail: "Unsupported file type." }, { status: 415 });
   }
 
-  const safeName = sanitizeFilename(file.name);
+  if (ext !== ".pdf" || file.type !== "application/pdf") {
+    return NextResponse.json({ detail: "Investor documents must be PDF files." }, { status: 415 });
+  }
+
+  const maxKeyLength = prefix.startsWith("investor-content/") ? 255 : 120;
+  const maxFilenameLength = Math.max(1, Math.min(120, maxKeyLength - prefix.length - 15));
+  const safeName = sanitizeFilename(file.name).slice(0, maxFilenameLength) || "document.pdf";
   const storagePath = `${prefix}/${Date.now()}_${safeName}`;
   const buffer = Buffer.from(await file.arrayBuffer());
 
@@ -123,7 +137,7 @@ export async function DELETE(_request: Request, context: { params: Promise<{ slu
 
   const { slug } = await context.params;
   const objectPath = slug.join("/");
-  if (!objectPath || objectPath.includes("..")) {
+  if (!isInvestorStoragePath(objectPath)) {
     return NextResponse.json({ detail: "Invalid file path." }, { status: 400 });
   }
 
