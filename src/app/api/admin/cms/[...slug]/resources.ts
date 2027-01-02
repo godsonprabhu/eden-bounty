@@ -85,6 +85,7 @@ const investorContentInsert = insertSchema({
   document_url: nullableString,
   document_filename: z.string().max(255).optional().nullable(),
   document_size: z.string().max(50).optional().nullable(),
+  storage_key: z.string().max(255).optional().nullable(),
   cover_image_url: nullableString,
   display_order: z.coerce.number().int().min(0).optional().nullable(),
   is_private: z.boolean().optional(),
@@ -106,6 +107,7 @@ const investorContentUpdate = updateSchema({
   document_url: nullableString,
   document_filename: z.string().max(255).optional().nullable(),
   document_size: z.string().max(50).optional().nullable(),
+  storage_key: z.string().max(255).optional().nullable(),
   cover_image_url: nullableString,
   display_order: z.coerce.number().int().min(0).optional().nullable(),
   is_private: z.boolean().optional(),
@@ -125,7 +127,7 @@ export const investorContentResource: CmsResourceConfig = {
     "section", "title", "financial_year", "category", "description",
     "metrics", "agenda", "event_date", "published_at",
     "priority", "status", "is_published", "document_url",
-    "document_filename", "document_size", "cover_image_url", "display_order", "is_private",
+    "document_filename", "document_size", "storage_key", "cover_image_url", "display_order", "is_private",
   ],
   updatableFields: [
     "section", "title", "financial_year", "category", "description",
@@ -375,6 +377,7 @@ const investorKitDocumentsInsert = insertSchema({
   document_url: nullableString,
   document_filename: z.string().max(255).optional().nullable(),
   document_size: z.string().max(50).optional().nullable(),
+  storage_key: z.string().max(120).optional().nullable(),
   is_published: z.boolean().optional(),
   display_order: z.coerce.number().int().min(0).optional().nullable(),
 });
@@ -387,6 +390,7 @@ const investorKitDocumentsUpdate = updateSchema({
   document_url: nullableString,
   document_filename: z.string().max(255).optional().nullable(),
   document_size: z.string().max(50).optional().nullable(),
+  storage_key: z.string().max(120).optional().nullable(),
   is_published: z.boolean().optional(),
   display_order: z.coerce.number().int().min(0).optional().nullable(),
 });
@@ -396,16 +400,16 @@ export const investorKitDocumentsResource: CmsResourceConfig = {
   idColumn: "id",
   getColumns: [
     "id", "investor_id", "title", "description", "category", "financial_year", "document_url",
-    "document_filename", "document_size", "is_published", "published_at", "display_order",
+    "document_filename", "document_size", "storage_key", "is_published", "published_at", "display_order",
     "created_at", "updated_at",
   ],
   insertableFields: [
     "title", "description", "category", "financial_year", "document_url", "document_filename",
-    "document_size", "is_published", "display_order",
+    "document_size", "storage_key", "is_published", "display_order",
   ],
   updatableFields: [
     "title", "description", "category", "financial_year", "document_url", "document_filename",
-    "document_size", "is_published", "display_order",
+    "document_size", "storage_key", "is_published", "display_order",
   ],
   deletable: true,
   requireSuperAdmin: false,
@@ -434,6 +438,7 @@ const investorDividendsInsert = insertSchema({
   document_url: nullableString,
   document_filename: z.string().max(255).optional().nullable(),
   document_size: z.string().max(50).optional().nullable(),
+  storage_key: z.string().max(120).optional().nullable(),
   is_published: z.boolean().optional(),
   display_order: z.coerce.number().int().min(0).optional().nullable(),
 });
@@ -454,6 +459,7 @@ const investorDividendsUpdate = updateSchema({
   document_url: nullableString,
   document_filename: z.string().max(255).optional().nullable(),
   document_size: z.string().max(50).optional().nullable(),
+  storage_key: z.string().max(120).optional().nullable(),
   is_published: z.boolean().optional(),
   display_order: z.coerce.number().int().min(0).optional().nullable(),
 });
@@ -464,18 +470,18 @@ export const investorDividendsResource: CmsResourceConfig = {
   getColumns: [
     "id", "investor_id", "financial_year", "period", "dividend_rate", "gross_amount", "net_amount",
     "currency", "payout_policy", "status", "declaration_date", "record_date", "payment_date",
-    "description", "document_url", "document_filename", "document_size", "is_published",
+    "description", "document_url", "document_filename", "document_size", "storage_key", "is_published",
     "display_order", "created_at", "updated_at",
   ],
   insertableFields: [
     "financial_year", "period", "dividend_rate", "gross_amount", "net_amount", "currency",
     "payout_policy", "status", "declaration_date", "record_date", "payment_date", "description",
-    "document_url", "document_filename", "document_size", "is_published", "display_order",
+    "document_url", "document_filename", "document_size", "storage_key", "is_published", "display_order",
   ],
   updatableFields: [
     "financial_year", "period", "dividend_rate", "gross_amount", "net_amount", "currency",
     "payout_policy", "status", "declaration_date", "record_date", "payment_date", "description",
-    "document_url", "document_filename", "document_size", "is_published", "display_order",
+    "document_url", "document_filename", "document_size", "storage_key", "is_published", "display_order",
   ],
   deletable: true,
   requireSuperAdmin: true,

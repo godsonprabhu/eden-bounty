@@ -1,12 +1,55 @@
+import { createHmac } from "node:crypto";
 import { NextResponse } from "next/server";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { classifySessionFailure } from "@/lib/security/session-error-classification";
+
+const noStore = { "Cache-Control": "no-store, private" };
+
+async function recordSessionFailure(
+  eventType: "SESSION_EXPIRED" | "SESSION_REFRESH_FAILED",
+  session: { access_token: string; user?: { id?: string; email?: string }; expires_at?: number } | null,
+  reason: string,
+) {
+  try {
+    const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const sessionFingerprint = key && session?.access_token
+      ? createHmac("sha256", key).update(session.access_token).digest("hex")
+      : null;
+    const admin = createSupabaseAdminClient();
+    await admin.from("security_monitor_events").insert({
+      event_type: eventType,
+      actor_id: session?.user?.id ?? null,
+      actor_email: session?.user?.email ?? null,
+      session_fingerprint: sessionFingerprint,
+      metadata: {
+        detection: "authenticated_session_validation",
+        reason,
+        correlation: sessionFingerprint ? "fingerprint_available" : "fingerprint_unavailable",
+      },
+    });
+  } catch {
+    // Telemetry must never change the authentication response.
+  }
+}
 
 export async function GET() {
   const supabase = await createSupabaseServerClient();
+  // Capture the cookie-backed session before getUser() validates it. Supabase
+  // may reject an expired JWT while getSession() can still expose the local
+  // session payload needed for privacy-safe correlation.
+  const { data: { session: preValidationSession } } = await supabase.auth.getSession();
   const { data: { user }, error } = await supabase.auth.getUser();
 
   if (error || !user) {
-    return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
+    const failure = classifySessionFailure(error);
+    if (failure) {
+      await recordSessionFailure(failure.eventType, preValidationSession, failure.reason);
+    }
+    return NextResponse.json(
+      { error: "Not authenticated." },
+      { status: 401, headers: noStore },
+    );
   }
 
   const role = user.app_metadata?.role as string | undefined;
@@ -18,7 +61,7 @@ export async function GET() {
       .maybeSingle();
     if (profileError || !profile || profile.role !== role || !profile.is_active || profile.archived_at) {
       await supabase.auth.signOut();
-      return NextResponse.json({ error: "Portal account inactive or unavailable." }, { status: 403 });
+      return NextResponse.json({ error: "Portal account inactive or unavailable." }, { status: 403, headers: noStore });
     }
     return NextResponse.json({ user: { ...profile, role } }, { headers: { "Cache-Control": "no-store" } });
   }
@@ -28,11 +71,11 @@ export async function GET() {
       .from("admin_users").select("id,email,first_name,last_name,is_active").eq("id", user.id).maybeSingle();
     if (adminError || !adminProfile || !adminProfile.is_active) {
       await supabase.auth.signOut();
-      return NextResponse.json({ error: "Administrator account inactive or unavailable." }, { status: 403 });
+      return NextResponse.json({ error: "Administrator account inactive or unavailable." }, { status: 403, headers: noStore });
     }
     return NextResponse.json({ user: { id: user.id, email: user.email, role } }, { headers: { "Cache-Control": "no-store" } });
   }
 
   await supabase.auth.signOut();
-  return NextResponse.json({ error: "Account role is invalid." }, { status: 403 });
+  return NextResponse.json({ error: "Account role is invalid." }, { status: 403, headers: noStore });
 }

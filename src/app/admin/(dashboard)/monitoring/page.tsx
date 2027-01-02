@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import IncidentManagement from "@/components/admin/monitoring/IncidentManagement";
 import { Activity, AlertTriangle, CheckCircle2, CircleHelp, RefreshCw, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
 
 type MonitoringEvent = {
@@ -17,8 +18,33 @@ type MonitoringData = {
   generatedAt: string;
   application: { status: string; database?: string; timestamp?: string };
   databaseAuditAccess: string;
+  providerLogs?: { status: string; failedAuthRequests: number; databaseErrors: number; apiGateway5xx: number };
+  vercelDeployments?: {
+    status: string;
+    productionDeployments24h: number;
+    failedDeployments24h: number;
+    activeDeployments: number;
+    latestProductionState: string | null;
+    latestProductionCreatedAt: string | null;
+    limitation?: string;
+  };
+  scheduledMonitor?: {
+    status: string;
+    lastRunStatus: string | null;
+    lastStartedAt: string | null;
+    lastCompletedAt: string | null;
+    staleAfterMinutes: number;
+    limitation?: string;
+  };
   windowHours: number;
-  metrics: { successfulSignIns: number; failedSignIns: number; deniedSignIns: number; eventsObserved: number };
+  metrics: {
+    successfulSignIns: number;
+    failedSignIns: number;
+    deniedSignIns: number;
+    privateStorageSignedUrlsIssued: number;
+    investorDocumentDownloadRequests: number;
+    eventsObserved: number;
+  };
   events: MonitoringEvent[];
   coverage: {
     applicationHealth: boolean;
@@ -31,7 +57,7 @@ type MonitoringData = {
 
 function StatusIcon({ status }: { status: string }) {
   if (status === "healthy" || status === "available") return <CheckCircle2 className="h-5 w-5 text-emerald-400" />;
-  if (status === "degraded") return <AlertTriangle className="h-5 w-5 text-amber-400" />;
+  if (status === "degraded" || status === "running") return <AlertTriangle className="h-5 w-5 text-amber-400" />;
   return <XCircle className="h-5 w-5 text-red-400" />;
 }
 
@@ -81,6 +107,8 @@ export default function MonitoringPage() {
   }, [refresh]);
 
   const appStatus = data?.application.status ?? "unknown";
+  const vercelStatus = data?.vercelDeployments?.status ?? "unknown";
+  const schedulerStatus = data?.scheduledMonitor?.status ?? "unknown";
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
@@ -91,7 +119,7 @@ export default function MonitoringPage() {
         <div className="min-w-0 flex-1">
           <h1 className="eb-display text-[1.9rem] text-ink sm:text-[2.4rem]">Security &amp; System Monitor</h1>
           <p className="mt-1 text-xs text-ink-subtle">
-            Website readiness and recorded application security activity.
+            Website readiness, provider telemetry, deployment health and recorded application security activity.
           </p>
         </div>
         <button
@@ -128,6 +156,30 @@ export default function MonitoringPage() {
           <p className="mt-1 text-[11px] text-ink-subtle">Server-side audit query</p>
         </article>
         <article className="rounded-[2px] border border-line eb-glass p-4">
+          <div className="flex items-center justify-between text-xs text-ink-subtle">
+            Vercel deployment telemetry <StatusIcon status={vercelStatus} />
+          </div>
+          <p className="mt-3 text-xl font-semibold capitalize text-ink">{vercelStatus}</p>
+          <p className="mt-1 text-[11px] text-ink-subtle">
+            {data?.vercelDeployments
+              ? `${data.vercelDeployments.failedDeployments24h} failed · ${data.vercelDeployments.productionDeployments24h} production deploys · 24h`
+              : "Deployment status not yet checked"}
+          </p>
+          {data?.vercelDeployments?.limitation && <p className="mt-2 text-[10px] text-amber-300">{data.vercelDeployments.limitation}</p>}
+        </article>
+        <article className="rounded-[2px] border border-line eb-glass p-4">
+          <div className="flex items-center justify-between text-xs text-ink-subtle">
+            Scheduled monitor <StatusIcon status={schedulerStatus} />
+          </div>
+          <p className="mt-3 text-xl font-semibold capitalize text-ink">{schedulerStatus.replaceAll("_", " ")}</p>
+          <p className="mt-1 text-[11px] text-ink-subtle">
+            {data?.scheduledMonitor?.lastCompletedAt
+              ? `Last completed: ${formatTime(data.scheduledMonitor.lastCompletedAt)}`
+              : "No completed scheduled run recorded"}
+          </p>
+          {data?.scheduledMonitor?.limitation && <p className="mt-2 text-[10px] text-amber-300">{data.scheduledMonitor.limitation}</p>}
+        </article>
+        <article className="rounded-[2px] border border-line eb-glass p-4">
           <div className="flex items-center gap-2 text-xs text-ink-subtle"><ShieldAlert className="h-4 w-4" /> Failed sign-ins</div>
           <p className="mt-3 text-2xl font-semibold text-ink">{data?.metrics.failedSignIns ?? "—"}</p>
           <p className="mt-1 text-[11px] text-ink-subtle">Application-recorded failed sign-ins · 24 hours</p>
@@ -137,15 +189,34 @@ export default function MonitoringPage() {
           <p className="mt-3 text-2xl font-semibold text-ink">{data?.metrics.successfulSignIns ?? "—"}</p>
           <p className="mt-1 text-[11px] text-ink-subtle">Application-recorded successful sign-ins · 24 hours</p>
         </article>
+        <article className="rounded-[2px] border border-line eb-glass p-4">
+          <div className="flex items-center justify-between text-xs text-ink-subtle">
+            Supabase provider telemetry <StatusIcon status={data?.providerLogs?.status ?? "unknown"} />
+          </div>
+          <p className="mt-3 text-xl font-semibold capitalize text-ink">{data?.providerLogs?.status ?? "Unknown"}</p>
+          <p className="mt-1 text-[11px] text-ink-subtle">
+            {data?.providerLogs
+              ? `${data.providerLogs.failedAuthRequests} auth failures · ${data.providerLogs.databaseErrors} DB errors · ${data.providerLogs.apiGateway5xx} API 5xx · 24h`
+              : "Provider logs not yet checked"}
+          </p>
+        </article>
+        <article className="rounded-[2px] border border-line eb-glass p-4">
+          <div className="flex items-center gap-2 text-xs text-ink-subtle"><Activity className="h-4 w-4" /> Private storage links issued</div>
+          <p className="mt-3 text-2xl font-semibold text-ink">{data?.metrics.privateStorageSignedUrlsIssued ?? "—"}</p>
+          <p className="mt-1 text-[11px] text-ink-subtle">All private storage link issuances · not verified file downloads · 24 hours</p>
+          <p className="mt-2 text-xs text-ink-muted">
+            Investor document download requests: <span className="font-semibold text-ink">{data?.metrics.investorDocumentDownloadRequests ?? "—"}</span>
+          </p>
+        </article>
       </section>
 
       <section className="rounded-[2px] border border-amber-500/40 bg-amber-500/5 p-4">
         <div className="flex items-start gap-3">
           <CircleHelp className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />
           <div>
-            <h2 className="text-sm font-semibold text-ink">Monitoring coverage — initial stage</h2>
+            <h2 className="text-sm font-semibold text-ink">Monitoring coverage and limitations</h2>
             <p className="mt-1 text-xs leading-relaxed text-ink-muted">
-              This dashboard refreshes while it is open. It checks website readiness and displays security events already written to the application audit ledger. Scheduled health checks run separately through GitHub Actions. Supabase provider logs, Vercel infrastructure logs, and data-exfiltration detection are not connected.
+              Website health, application audit events, Supabase provider logs, Vercel production deployment metadata and scheduled execution history are integrated. Investor document and Investor Kit access is restricted to the signed-in investor&apos;s own published records; private download links expire after 60 seconds. Authenticated download requests are recorded, not confirmed client receipt or file saving. Bounded read-volume and investor link-issuance heuristics raise review incidents, but they do not prove exfiltration and do not cover bulk exports. Direct SQL/read auditing (pgAudit) and confirmed client download completion remain unsupported. Provider sources show unavailable until their server-side credentials are configured. Scheduled execution uses GitHub Actions on the default branch.
             </p>
           </div>
         </div>
@@ -155,7 +226,7 @@ export default function MonitoringPage() {
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line p-4">
           <div>
             <h2 className="text-sm font-semibold text-ink">Recent security and audit events</h2>
-            <p className="mt-1 text-[11px] text-ink-subtle">Latest recorded events in the previous 24 hours · maximum 50</p>
+            <p className="mt-1 text-[11px] text-ink-subtle">Latest recorded events in the previous 24 hours · maximum 100</p>
           </div>
           <span className="font-mono text-[11px] text-ink-subtle">{data?.metrics.eventsObserved ?? 0} events</span>
         </div>
@@ -195,6 +266,8 @@ export default function MonitoringPage() {
           </div>
         )}
       </section>
+
+      <IncidentManagement />
 
       <p className="text-[10px] text-ink-subtle">
         Last dashboard refresh: {lastRefresh ? formatTime(lastRefresh) : "Not yet refreshed"}. Refresh interval: 60 seconds while this page remains open.

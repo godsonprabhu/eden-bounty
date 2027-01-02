@@ -158,6 +158,25 @@ export async function PATCH(request: Request, context: Context) {
       }
       return NextResponse.json({ detail: "Account status change was rolled back because Supabase Auth could not update the session restriction." }, { status: 502 });
     }
+
+    if (is_active === false) {
+      const { error: monitoringError } = await admin.from("security_monitor_events").insert({
+        event_type: "ACCOUNT_ACCESS_BLOCKED",
+        actor_id: user_id,
+        actor_email: current.email,
+        role: role ?? current.role,
+        metadata: {
+          scope: "account_deactivation_auth_ban",
+          initiated_by: auth.user.id,
+          auth_ban_confirmed: true,
+        },
+      });
+      if (monitoringError) {
+        return NextResponse.json({
+          detail: "Account was deactivated and Auth restriction was applied, but the security event could not be recorded. Monitoring requires reconciliation.",
+        }, { status: 503, headers: { "Cache-Control": "no-store, private" } });
+      }
+    }
   }
   return NextResponse.json({ success: true, data: { ...updated, ...(is_active === undefined ? {} : { is_active }), ...(role === undefined ? {} : { role }) } }, { headers: { "Cache-Control": "no-store" } });
 }

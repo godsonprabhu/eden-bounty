@@ -52,8 +52,10 @@ export default function IncidentManagement() {
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not load notes."); }
   }, []);
 
-  useEffect(() => { void load(); }, [load]);
-  useEffect(() => { if (selected !== null) void loadNotes(selected); else setNotes([]); }, [selected, loadNotes]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void load(); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [load]);
 
   async function changeStatus(id: number, status: Incident["status"]) {
     setBusy(true);
@@ -97,7 +99,7 @@ export default function IncidentManagement() {
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.3fr)_minmax(260px,0.7fr)]">
         <div className="space-y-2">
           {incidents.map((item) => (
-            <button key={item.id} type="button" onClick={() => setSelected(item.id)} className={`block w-full rounded border p-3 text-left ${selected === item.id ? "border-brand bg-brand-soft" : "border-line bg-panel/40"}`}>
+            <button key={item.id} type="button" onClick={() => { setSelected(item.id); void loadNotes(item.id); }} className={`block w-full rounded border p-3 text-left ${selected === item.id ? "border-brand bg-brand-soft" : "border-line bg-panel/40"}`}>
               <div className="flex flex-wrap items-center gap-2">
                 <span className={`rounded border px-2 py-0.5 font-mono text-[10px] ${severityClass[item.severity]}`}>{item.severity}</span>
                 <span className="text-xs font-semibold text-ink">{item.title}</span>
