@@ -21,9 +21,12 @@ export async function createInvestorDocumentDownloadResponse(
   }
 
   const admin = createSupabaseAdminClient();
+  const columns = table === "investor_content"
+    ? "id,storage_key,document_filename,is_published,is_private"
+    : "id,storage_key,document_filename,is_published";
   let query = admin
     .from(table)
-    .select("id,storage_key,document_filename,is_published,is_private")
+    .select(columns)
     .eq("id", documentId)
     .eq("is_published", true);
 
