@@ -183,6 +183,9 @@ jobs:
       - name: Session failure classification tests
         run: node --experimental-strip-types --test src/lib/security/session-error-classification.test.ts
 
+      - name: Security incident detection threshold tests
+        run: node --experimental-strip-types --test src/lib/security/detect-incidents.test.ts
+
       - name: ESLint
         run: npm run lint
         env:
