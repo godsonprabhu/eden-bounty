@@ -4,6 +4,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { verifyCsrfToken } from "@/lib/csrf";
 
 const PRIVATE_BUCKET = "eden-bounty-private";
+const PUBLIC_BUCKET = "eden-bounty-public";
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
 const ALLOWED_MIME_TYPES = new Set([
   "application/pdf",
@@ -23,6 +24,7 @@ async function recordStorageSecurityEvent(
   eventType: "STORAGE_OBJECT_SIGNED_URL_ISSUED" | "STORAGE_OBJECT_UPLOADED" | "STORAGE_OBJECT_DELETED",
   objectPath: string,
   metadata: Record<string, unknown> = {},
+  bucket = PRIVATE_BUCKET,
 ) {
   try {
     const admin = createSupabaseAdminClient();
@@ -32,7 +34,7 @@ async function recordStorageSecurityEvent(
       actor_email: actorEmail ?? null,
       role: "ADMIN",
       metadata: {
-        bucket: PRIVATE_BUCKET,
+        bucket,
         object_path: objectPath,
         ...metadata,
       },
@@ -90,8 +92,15 @@ export async function GET(_request: Request, context: { params: Promise<{ slug: 
     return NextResponse.json({ detail: "Invalid file path." }, { status: 400 });
   }
 
+  const requestedBucket = new URL(_request.url).searchParams.get("bucket");
+  if (requestedBucket && requestedBucket !== PRIVATE_BUCKET && requestedBucket !== PUBLIC_BUCKET) {
+    return NextResponse.json({ detail: "Invalid storage bucket." }, { status: 400 });
+  }
+  const bucket = requestedBucket === PUBLIC_BUCKET && objectPath.startsWith("investor-content/")
+    ? PUBLIC_BUCKET
+    : PRIVATE_BUCKET;
   const admin = createSupabaseAdminClient();
-  const { data, error } = await admin.storage.from(PRIVATE_BUCKET).createSignedUrl(objectPath, 60);
+  const { data, error } = await admin.storage.from(bucket).createSignedUrl(objectPath, 60);
   if (error || !data?.signedUrl) {
     return NextResponse.json({ detail: "File not found or unable to sign URL." }, { status: 404 });
   }
@@ -99,7 +108,7 @@ export async function GET(_request: Request, context: { params: Promise<{ slug: 
   await recordStorageSecurityEvent(auth.user.id, auth.user.email, "STORAGE_OBJECT_SIGNED_URL_ISSUED", objectPath, {
     signed_url_ttl_seconds: 60,
     delivery_confirmation: "not_available_signed_url_issuance_only",
-  });
+  }, bucket);
   return NextResponse.redirect(data.signedUrl, { headers: { "Cache-Control": "no-store, private" } });
 }
 
@@ -114,6 +123,15 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   if (!isInvestorStoragePath(prefix, true)) {
     return NextResponse.json({ detail: "Invalid upload path." }, { status: 400 });
   }
+
+  const requestedBucket = new URL(request.url).searchParams.get("bucket");
+  if (requestedBucket && requestedBucket !== PRIVATE_BUCKET && requestedBucket !== PUBLIC_BUCKET) {
+    return NextResponse.json({ detail: "Invalid storage bucket." }, { status: 400 });
+  }
+  if (requestedBucket === PUBLIC_BUCKET && !prefix.startsWith("investor-content/")) {
+    return NextResponse.json({ detail: "Public storage is only permitted for investor content." }, { status: 403 });
+  }
+  const bucket = requestedBucket === PUBLIC_BUCKET ? PUBLIC_BUCKET : PRIVATE_BUCKET;
 
   const formData = await request.formData().catch(() => null);
   const file = formData?.get("file");
@@ -145,7 +163,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
   }
 
   const admin = createSupabaseAdminClient();
-  const { error } = await admin.storage.from(PRIVATE_BUCKET).upload(storagePath, buffer, {
+  const { error } = await admin.storage.from(bucket).upload(storagePath, buffer, {
     contentType: file.type,
     upsert: false,
   });
@@ -154,7 +172,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     return NextResponse.json({ detail: error.message }, { status: 500 });
   }
 
-  await recordStorageSecurityEvent(auth.user.id, auth.user.email, "STORAGE_OBJECT_UPLOADED", storagePath, { size_bytes: file.size, content_type: file.type });
+  await recordStorageSecurityEvent(auth.user.id, auth.user.email, "STORAGE_OBJECT_UPLOADED", storagePath, { size_bytes: file.size, content_type: file.type }, bucket);
   return NextResponse.json({ path: storagePath, size: file.size, contentType: file.type }, { status: 201, headers: { "Cache-Control": "no-store, private" } });
 }
 
@@ -170,12 +188,20 @@ export async function DELETE(_request: Request, context: { params: Promise<{ slu
     return NextResponse.json({ detail: "Invalid file path." }, { status: 400 });
   }
 
+  const requestedBucket = new URL(_request.url).searchParams.get("bucket");
+  if (requestedBucket && requestedBucket !== PRIVATE_BUCKET && requestedBucket !== PUBLIC_BUCKET) {
+    return NextResponse.json({ detail: "Invalid storage bucket." }, { status: 400 });
+  }
+  if (requestedBucket === PUBLIC_BUCKET && !objectPath.startsWith("investor-content/")) {
+    return NextResponse.json({ detail: "Public storage is only permitted for investor content." }, { status: 403 });
+  }
+  const bucket = requestedBucket === PUBLIC_BUCKET ? PUBLIC_BUCKET : PRIVATE_BUCKET;
   const admin = createSupabaseAdminClient();
-  const { error } = await admin.storage.from(PRIVATE_BUCKET).remove([objectPath]);
+  const { error } = await admin.storage.from(bucket).remove([objectPath]);
   if (error) {
     return NextResponse.json({ detail: error.message }, { status: 500 });
   }
 
-  await recordStorageSecurityEvent(auth.user.id, auth.user.email, "STORAGE_OBJECT_DELETED", objectPath);
+  await recordStorageSecurityEvent(auth.user.id, auth.user.email, "STORAGE_OBJECT_DELETED", objectPath, {}, bucket);
   return NextResponse.json({ success: true }, { headers: { "Cache-Control": "no-store, private" } });
 }
