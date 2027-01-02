@@ -54,13 +54,13 @@ Read auditing is intentionally not enabled by this code change. It can generate 
 
 ## Storage event semantics
 
-The admin private-storage route issues a 60-second signed URL and records `STORAGE_OBJECT_SIGNED_URL_ISSUED`. This confirms that the server created a signed download link; it does not prove that the recipient fetched or saved the file. Historical `STORAGE_OBJECT_DOWNLOADED` rows are retained for compatibility but must not be interpreted as verified client downloads.
+The admin private-storage route and the Next.js investor document and Investor Kit download routes issue 60-second signed URLs from the `eden-bounty-private` bucket and record `STORAGE_OBJECT_SIGNED_URL_ISSUED`. Investor routes first authenticate the investor, then constrain the document lookup by both document ID and the signed-in investor ID and require publication. Browser-supplied storage keys and legacy public `document_url` values are not used for the download. The listing endpoints return metadata only and omit storage keys.
 
-The investor portal's separate legacy `/investor/documents/{id}/download` path is not yet covered by a verified Next.js download-stream event. Therefore, confirmed investor file-download completion remains explicitly unsupported.
+This confirms that the server created a signed download link; it does not prove that the recipient fetched or saved the file. Historical `STORAGE_OBJECT_DOWNLOADED` rows are retained for compatibility but must not be interpreted as verified client downloads. Investor document link issuance is counted separately and an incident review signal is raised at 30 links per investor in the bounded sample (HIGH at 75). This is a request-volume heuristic, not proof of file delivery or exfiltration.
 
 ## Investor sensitive-data read-volume signal
 
-The application incident detector groups the latest bounded security-event sample by investor account and raises a review signal when one account generates at least 60 recorded investor document-list, financial-data, or published-content read events in that sample (HIGH at 150). This is a heuristic for unusual read volume, not proof of malicious activity or data exfiltration.
+The application incident detector groups the latest bounded security-event sample by investor account and raises a review signal when one account generates at least 60 recorded investor document-list, financial-data, or published-content read events in that sample (HIGH at 150). It separately raises a review signal for at least 30 private investor document signed-URL issuances per account (HIGH at 75). Both are heuristics for unusual activity, not proof of malicious activity or data exfiltration.
 
 The admin overview query retrieves at most 100 security events, while the scheduled detector retrieves at most 5,000 events, each from a rolling 24-hour window. High activity can truncate either sample; incident metadata records the actual sample size supplied to the detector. This is not a complete per-account 24-hour aggregation and does not detect bulk exports or confirm file-download completion. Direct SQL/read auditing remains outside application-event coverage.
 
