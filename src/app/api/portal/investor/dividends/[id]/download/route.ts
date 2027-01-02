@@ -13,6 +13,5 @@ export async function GET(
     "investor_dividends",
     "investor_dividend_document",
     id,
-    true,
   );
 }
