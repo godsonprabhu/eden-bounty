@@ -44,6 +44,87 @@ async function recordSecurityEvent(
       source_ip_hash: sourceIpHash,
       metadata: details.reason ? { reason: details.reason } : {},
     });
+
+    // Correlate repeated failed attempts from the same hashed source. Never
+    // persist raw IP addresses, credentials, request bodies, or session tokens.
+    if (eventType === "SIGN_IN_FAILED" && sourceIpHash) {
+      const windowStart = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+      const { count } = await admin
+        .from("security_monitor_events")
+        .select("id", { count: "exact", head: true })
+        .eq("event_type", "SIGN_IN_FAILED")
+        .eq("source_ip_hash", sourceIpHash)
+        .gte("occurred_at", windowStart);
+
+      if ((count ?? 0) >= 8) {
+        const fingerprint = `auth:repeated-failures:${sourceIpHash}`;
+        await admin.from("security_monitor_incidents").upsert({
+          fingerprint,
+          title: "Repeated failed sign-in attempts",
+          description: "Eight or more failed sign-in attempts were recorded from the same privacy-preserving source identifier within 15 minutes. Review authentication logs and determine whether this is malicious activity or a legitimate user issue.",
+          severity: "HIGH",
+          status: "OPEN",
+          source: "authentication",
+          last_seen_at: new Date().toISOString(),
+        }, { onConflict: "fingerprint", ignoreDuplicates: false });
+      }
+
+      // Password spraying can target several accounts from one source while
+      // keeping per-account failure counts low. Detect distinct attempted
+      // identities without retaining raw source addresses.
+      const { data: recentFailures } = await admin
+        .from("security_monitor_events")
+        .select("actor_email")
+        .eq("event_type", "SIGN_IN_FAILED")
+        .eq("source_ip_hash", sourceIpHash)
+        .gte("occurred_at", windowStart)
+        .limit(100);
+      const distinctAccounts = new Set(
+        (recentFailures ?? [])
+          .map((event) => typeof event.actor_email === "string" ? event.actor_email.toLowerCase() : "")
+          .filter(Boolean),
+      );
+      if (distinctAccounts.size >= 4) {
+        const fingerprint = `auth:multi-account-failures:${sourceIpHash}`;
+        await admin.from("security_monitor_incidents").upsert({
+          fingerprint,
+          title: "Possible password-spraying activity",
+          description: "Failed sign-in attempts targeted four or more distinct account identities from the same privacy-preserving source identifier within 15 minutes. Review provider authentication logs and source context before classifying this as malicious.",
+          severity: "HIGH",
+          status: "OPEN",
+          source: "authentication",
+          last_seen_at: new Date().toISOString(),
+          metadata: { distinct_accounts_observed: distinctAccounts.size, window_minutes: 15 },
+        }, { onConflict: "fingerprint", ignoreDuplicates: false });
+      }
+    }
+
+    // Detect repeated account-level authorization denials separately from
+    // password failures. This catches inactive/invalid-role account access
+    // attempts without treating ordinary incorrect passwords as account abuse.
+    if (eventType === "SIGN_IN_DENIED" && details.userId) {
+      const windowStart = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+      const { count } = await admin
+        .from("security_monitor_events")
+        .select("id", { count: "exact", head: true })
+        .eq("event_type", "SIGN_IN_DENIED")
+        .eq("actor_id", details.userId)
+        .gte("occurred_at", windowStart);
+
+      if ((count ?? 0) >= 5) {
+        const fingerprint = `auth:repeated-account-denials:${details.userId}`;
+        await admin.from("security_monitor_incidents").upsert({
+          fingerprint,
+          title: "Repeated account access denials",
+          description: "Five or more authorization denials were recorded for the same account within 30 minutes. Review account status, role assignments and authentication audit events.",
+          severity: "MEDIUM",
+          status: "OPEN",
+          source: "authorization",
+          last_seen_at: new Date().toISOString(),
+          metadata: { role: details.role ?? null, reason: details.reason ?? null },
+        }, { onConflict: "fingerprint", ignoreDuplicates: false });
+      }
+    }
   } catch {
     // Monitoring failures must never change the authentication response.
   }
@@ -156,6 +237,28 @@ export async function POST(request: Request) {
       role === "INVESTOR" ? "/investors/portal" : "/account";
 
     await recordSecurityEvent("SIGN_IN_SUCCEEDED", request, { email: data.user.email, userId: data.user.id, role });
+
+    // Record session creation using a keyed fingerprint only. Session tokens
+    // themselves are never written to the monitoring database.
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+      const sessionFingerprint = serviceKey && sessionData.session?.access_token
+        ? createHmac("sha256", serviceKey).update(sessionData.session.access_token).digest("hex")
+        : null;
+      const admin = createSupabaseAdminClient();
+      await admin.from("security_monitor_events").insert({
+        event_type: "SESSION_CREATED",
+        actor_id: data.user.id,
+        actor_email: data.user.email ?? null,
+        role,
+        session_fingerprint: sessionFingerprint,
+        metadata: { expires_at: sessionData.session?.expires_at ?? null },
+      });
+    } catch {
+      // Session telemetry must not change a successful login response.
+    }
+
     return authJson({ success: true, user: { id: data.user.id, email: data.user.email, role }, redirectTo });
   } catch {
     return authJson({ error: "Authentication request failed." }, 500);

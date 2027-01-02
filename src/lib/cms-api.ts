@@ -3,10 +3,10 @@
  * Type-safe interface for Investor Content, Services, and Company Management.
  */
 
-import { api } from "@/lib/api";
-
 // Always use the same-origin Next.js rewrite so session cookies remain first-party.
 const API_BASE_URL = "";
+const PRIVATE_INVESTOR_BUCKET = "eden-bounty-private";
+const PUBLIC_INVESTOR_BUCKET = "eden-bounty-public";
 
 // ----------------------------------------------------------------------
 // CSRF token management
@@ -71,6 +71,8 @@ export interface InvestorContentItem {
   document_url?: string | null;
   document_filename?: string | null;
   document_size?: string | null;
+  storage_key?: string | null;
+  storage_status?: "READY" | "LEGACY_STORAGE" | "NO_FILE";
   cover_image_url?: string | null;
   display_order: number;
   is_private: boolean;
@@ -266,6 +268,71 @@ function makeHeaders(csrfToken?: string | null, isJson = true): HeadersInit {
   return headers;
 }
 
+
+interface PrivateStorageUploadResult {
+  path: string;
+  size: number;
+  contentType: string;
+}
+
+async function uploadPrivateInvestorFile(
+  prefix: string,
+  file: File,
+  csrfToken: string | null,
+  bucket = PRIVATE_INVESTOR_BUCKET,
+): Promise<PrivateStorageUploadResult> {
+  const form = new FormData();
+  form.append("file", file);
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (csrfToken) headers["X-CSRF-Token"] = csrfToken;
+
+  const res = await fetch(`${API_BASE_URL}/api/admin/storage/${prefix}?bucket=${encodeURIComponent(bucket)}`, {
+    method: "POST",
+    headers,
+    credentials: "include",
+    body: form,
+  });
+  return handleCmsResponse<PrivateStorageUploadResult>(res);
+}
+
+async function deletePrivateInvestorFile(
+  storageKey: string,
+  csrfToken: string | null,
+  bucket = PRIVATE_INVESTOR_BUCKET,
+): Promise<void> {
+  const encodedPath = storageKey.split("/").map(encodeURIComponent).join("/");
+  const res = await fetch(`${API_BASE_URL}/api/admin/storage/${encodedPath}?bucket=${encodeURIComponent(bucket)}`, {
+    method: "DELETE",
+    headers: makeHeaders(csrfToken, false),
+    credentials: "include",
+  });
+  await handleCmsResponse(res);
+}
+
+async function fetchAdminCmsRecord<T>(
+  resourcePath: string,
+  csrfToken: string | null,
+): Promise<T> {
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/${resourcePath}`, {
+    headers: makeHeaders(csrfToken, false),
+    credentials: "include",
+    cache: "no-store",
+  });
+  const env = await handleCmsResponse<Envelope<T>>(res);
+  return env.data;
+}
+
+function ensureLegacyDocumentMigrated(record: {
+  storage_key?: string | null;
+  storage_status?: "READY" | "LEGACY_STORAGE" | "NO_FILE";
+}) {
+  if (!record.storage_key && record.storage_status === "LEGACY_STORAGE") {
+    throw new Error(
+      "This attachment is still on legacy file storage. Migrate the existing file before replacing, detaching, or deleting it.",
+    );
+  }
+}
+
 // ----------------------------------------------------------------------
 // Investor Content API Calls
 // ----------------------------------------------------------------------
@@ -336,7 +403,9 @@ export async function deleteAdminInvestorContent(
   csrfToken: string | null
 ): Promise<void> {
   const token = await ensureCsrfToken(csrfToken);
-  const res = await fetch(`${API_BASE_URL}/api/admin/cms/investor-content/${id}`, {
+  const current = await fetchAdminCmsRecord<InvestorContentItem>(`investor-content/${encodeURIComponent(id)}`, token);
+  ensureLegacyDocumentMigrated(current);
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/investor-content/${encodeURIComponent(id)}`, {
     method: "DELETE",
     headers: makeHeaders(token, true),
     credentials: "include",
@@ -649,6 +718,8 @@ export interface InvestorKitDocumentItem {
   document_url?: string | null;
   document_filename?: string | null;
   document_size?: string | null;
+  storage_key?: string | null;
+  storage_status?: "READY" | "LEGACY_STORAGE" | "NO_FILE";
   is_published: boolean;
   published_at?: string | null;
   display_order: number;
@@ -665,6 +736,7 @@ export interface InvestorKitDocumentPayload {
   document_url?: string | null;
   document_filename?: string | null;
   document_size?: string | null;
+  storage_key?: string | null;
   is_published?: boolean;
   display_order?: number;
 }
@@ -687,6 +759,8 @@ export interface InvestorDividendItem {
   document_url?: string | null;
   document_filename?: string | null;
   document_size?: string | null;
+  storage_key?: string | null;
+  storage_status?: "READY" | "LEGACY_STORAGE" | "NO_FILE";
   is_published: boolean;
   display_order: number;
   created_at: string;
@@ -710,6 +784,7 @@ export interface InvestorDividendPayload {
   document_url?: string | null;
   document_filename?: string | null;
   document_size?: string | null;
+  storage_key?: string | null;
   is_published?: boolean;
   display_order?: number;
 }
@@ -775,7 +850,9 @@ export async function deleteAdminInvestorKitDocument(
   csrfToken: string | null
 ): Promise<void> {
   const token = await ensureCsrfToken(csrfToken);
-  const res = await fetch(`${API_BASE_URL}/api/admin/cms/kit-documents/${id}`, {
+  const current = await fetchAdminCmsRecord<InvestorKitDocumentItem>(`kit-documents/${encodeURIComponent(id)}`, token);
+  ensureLegacyDocumentMigrated(current);
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/kit-documents/${encodeURIComponent(id)}`, {
     method: "DELETE",
     headers: makeHeaders(token, true),
     credentials: "include",
@@ -847,7 +924,9 @@ export async function deleteAdminInvestorDividend(
   csrfToken: string | null
 ): Promise<void> {
   const token = await ensureCsrfToken(csrfToken);
-  const res = await fetch(`${API_BASE_URL}/api/admin/cms/dividends/${id}`, {
+  const current = await fetchAdminCmsRecord<InvestorDividendItem>(`dividends/${encodeURIComponent(id)}`, token);
+  ensureLegacyDocumentMigrated(current);
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/dividends/${encodeURIComponent(id)}`, {
     method: "DELETE",
     headers: makeHeaders(token, true),
     credentials: "include",
@@ -897,11 +976,11 @@ export async function fetchInvestorDividends(): Promise<InvestorDividendItem[]> 
 // ----------------------------------------------------------------------
 
 export function getAdminKitDocumentDownloadUrl(id: string): string {
-  return `${API_BASE_URL}/api/admin/cms/kit-documents/${encodeURIComponent(id)}/download`;
+  return `/api/admin/investor-documents/kit-documents/${encodeURIComponent(id)}/download`;
 }
 
 export function getAdminDividendDocumentDownloadUrl(id: string): string {
-  return `${API_BASE_URL}/api/admin/cms/dividends/${encodeURIComponent(id)}/download`;
+  return `/api/admin/investor-documents/dividends/${encodeURIComponent(id)}/download`;
 }
 
 export async function uploadAdminInvestorKitDocumentFile(
@@ -915,35 +994,31 @@ export async function uploadAdminInvestorKitDocumentFile(
   csrfToken: string | null
 ): Promise<InvestorKitDocumentItem> {
   const token = await ensureCsrfToken(csrfToken);
-  const q = new URLSearchParams();
-  q.set("title", meta.title.trim());
-  q.set("filename", file.name);
-  if (meta.category) {
-    q.set("category", meta.category.trim());
-  }
-  if (meta.financial_year !== undefined && meta.financial_year !== null) {
-    q.set("financial_year", String(meta.financial_year));
-  }
-
-  const headers: Record<string, string> = {
-    Accept: "application/json",
-    "Content-Type": "application/pdf",
-  };
-  if (token) {
-    headers["X-CSRF-Token"] = token;
-  }
-
-  const res = await fetch(
-    `${API_BASE_URL}/api/admin/cms/investors/${encodeURIComponent(investorId)}/kit-documents/upload?${q.toString()}`,
-    {
-      method: "POST",
-      headers,
-      credentials: "include",
-      body: file,
-    }
+  const uploaded = await uploadPrivateInvestorFile(
+    `investor-kit/${encodeURIComponent(investorId)}`,
+    file,
+    token,
   );
-  const env = (await handleCmsResponse(res)) as Envelope<InvestorKitDocumentItem>;
-  return env.data;
+  try {
+    const created = await createAdminInvestorKitDocument(investorId, {
+      title: meta.title.trim(),
+      category: meta.category?.trim() || "Investor Pack",
+      financial_year: meta.financial_year ?? null,
+      document_url: "",
+      document_filename: file.name,
+      document_size: String(file.size),
+      storage_key: uploaded.path,
+      is_published: true,
+    }, token);
+    return {
+      ...created,
+      document_url: getAdminKitDocumentDownloadUrl(created.id),
+      storage_status: "READY",
+    };
+  } catch (error) {
+    await deletePrivateInvestorFile(uploaded.path, token).catch(() => undefined);
+    throw error;
+  }
 }
 
 export async function replaceAdminInvestorKitDocumentFile(
@@ -952,26 +1027,26 @@ export async function replaceAdminInvestorKitDocumentFile(
   csrfToken: string | null
 ): Promise<InvestorKitDocumentItem> {
   const token = await ensureCsrfToken(csrfToken);
-  const q = new URLSearchParams({ filename: file.name });
-  const headers: Record<string, string> = {
-    Accept: "application/json",
-    "Content-Type": "application/pdf",
-  };
-  if (token) {
-    headers["X-CSRF-Token"] = token;
-  }
-
-  const res = await fetch(
-    `${API_BASE_URL}/api/admin/cms/kit-documents/${encodeURIComponent(id)}/upload?${q.toString()}`,
-    {
-      method: "POST",
-      headers,
-      credentials: "include",
-      body: file,
-    }
+  const current = await fetchAdminCmsRecord<InvestorKitDocumentItem>(`kit-documents/${encodeURIComponent(id)}`, token);
+  ensureLegacyDocumentMigrated(current);
+  const uploaded = await uploadPrivateInvestorFile(
+    `investor-kit/${encodeURIComponent(current.investor_id)}`,
+    file,
+    token,
   );
-  const env = (await handleCmsResponse(res)) as Envelope<InvestorKitDocumentItem>;
-  return env.data;
+  try {
+    const updated = await updateAdminInvestorKitDocument(id, {
+      storage_key: uploaded.path,
+      document_url: getAdminKitDocumentDownloadUrl(id),
+      document_filename: file.name,
+      document_size: String(file.size),
+    }, token);
+    if (current.storage_key) await deletePrivateInvestorFile(current.storage_key, token).catch(() => undefined);
+    return { ...updated, storage_status: "READY" };
+  } catch (error) {
+    await deletePrivateInvestorFile(uploaded.path, token).catch(() => undefined);
+    throw error;
+  }
 }
 
 export async function uploadAdminInvestorDividendDocument(
@@ -980,26 +1055,26 @@ export async function uploadAdminInvestorDividendDocument(
   csrfToken: string | null
 ): Promise<InvestorDividendItem> {
   const token = await ensureCsrfToken(csrfToken);
-  const q = new URLSearchParams({ filename: file.name });
-  const headers: Record<string, string> = {
-    Accept: "application/json",
-    "Content-Type": "application/pdf",
-  };
-  if (token) {
-    headers["X-CSRF-Token"] = token;
-  }
-
-  const res = await fetch(
-    `${API_BASE_URL}/api/admin/cms/dividends/${encodeURIComponent(dividendId)}/upload?${q.toString()}`,
-    {
-      method: "POST",
-      headers,
-      credentials: "include",
-      body: file,
-    }
+  const current = await fetchAdminCmsRecord<InvestorDividendItem>(`dividends/${encodeURIComponent(dividendId)}`, token);
+  ensureLegacyDocumentMigrated(current);
+  const uploaded = await uploadPrivateInvestorFile(
+    `investor-dividends/${encodeURIComponent(current.investor_id)}`,
+    file,
+    token,
   );
-  const env = (await handleCmsResponse(res)) as Envelope<InvestorDividendItem>;
-  return env.data;
+  try {
+    const updated = await updateAdminInvestorDividend(dividendId, {
+      storage_key: uploaded.path,
+      document_url: getAdminDividendDocumentDownloadUrl(dividendId),
+      document_filename: file.name,
+      document_size: String(file.size),
+    }, token);
+    if (current.storage_key) await deletePrivateInvestorFile(current.storage_key, token).catch(() => undefined);
+    return { ...updated, storage_status: "READY" };
+  } catch (error) {
+    await deletePrivateInvestorFile(uploaded.path, token).catch(() => undefined);
+    throw error;
+  }
 }
 
 export async function detachAdminInvestorDividendDocument(
@@ -1007,23 +1082,16 @@ export async function detachAdminInvestorDividendDocument(
   csrfToken: string | null
 ): Promise<InvestorDividendItem> {
   const token = await ensureCsrfToken(csrfToken);
-  const headers: Record<string, string> = {
-    Accept: "application/json",
-  };
-  if (token) {
-    headers["X-CSRF-Token"] = token;
-  }
-
-  const res = await fetch(
-    `${API_BASE_URL}/api/admin/cms/dividends/${encodeURIComponent(dividendId)}/document`,
-    {
-      method: "DELETE",
-      headers,
-      credentials: "include",
-    }
-  );
-  const env = (await handleCmsResponse(res)) as Envelope<InvestorDividendItem>;
-  return env.data;
+  const current = await fetchAdminCmsRecord<InvestorDividendItem>(`dividends/${encodeURIComponent(dividendId)}`, token);
+  ensureLegacyDocumentMigrated(current);
+  const updated = await updateAdminInvestorDividend(dividendId, {
+    storage_key: null,
+    document_url: null,
+    document_filename: null,
+    document_size: null,
+  }, token);
+  if (current.storage_key) await deletePrivateInvestorFile(current.storage_key, token).catch(() => undefined);
+  return { ...updated, storage_status: "NO_FILE" };
 }
 
 // ----------------------------------------------------------------------
@@ -1185,7 +1253,7 @@ export interface InvestorContentUploadOptions {
 }
 
 export function getAdminInvestorContentDownloadUrl(id: string): string {
-  return `${API_BASE_URL}/api/admin/cms/investor-content/${encodeURIComponent(id)}/download`;
+  return `/api/admin/investor-documents/investor-content/${encodeURIComponent(id)}/download`;
 }
 
 export async function uploadAdminInvestorContentDocument(
@@ -1194,30 +1262,39 @@ export async function uploadAdminInvestorContentDocument(
   options?: InvestorContentUploadOptions
 ): Promise<InvestorContentItem> {
   const isPrivate = options?.isPrivate ?? true;
-  const q = new URLSearchParams({
-    filename: file.name,
-    is_private: String(isPrivate),
-  });
   const token = await ensureCsrfToken(options?.csrfToken ?? null);
-  const headers: Record<string, string> = {
-    Accept: "application/json",
-    "Content-Type": "application/pdf",
-  };
-  if (token) {
-    headers["X-CSRF-Token"] = token;
-  }
-
-  const res = await fetch(
-    `${API_BASE_URL}/api/admin/cms/investor-content/${encodeURIComponent(id)}/document?${q.toString()}`,
-    {
-      method: "POST",
-      headers,
-      credentials: "include",
-      body: file,
-    }
+  const current = await fetchAdminCmsRecord<InvestorContentItem>(`investor-content/${encodeURIComponent(id)}`, token);
+  ensureLegacyDocumentMigrated(current);
+  const targetBucket = isPrivate ? PRIVATE_INVESTOR_BUCKET : PUBLIC_INVESTOR_BUCKET;
+  const uploaded = await uploadPrivateInvestorFile(
+    `investor-content/${encodeURIComponent(id)}`,
+    file,
+    token,
+    targetBucket,
   );
-  const env = (await handleCmsResponse(res)) as Envelope<InvestorContentItem>;
-  return env.data;
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/admin/cms/investor-content/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: makeHeaders(token, true),
+      credentials: "include",
+      body: JSON.stringify({
+        storage_key: uploaded.path,
+        document_url: getAdminInvestorContentDownloadUrl(id),
+        document_filename: file.name,
+        document_size: String(file.size),
+        is_private: isPrivate,
+      }),
+    });
+    const env = await handleCmsResponse<Envelope<InvestorContentItem>>(res);
+    if (current.storage_key) {
+      const oldBucket = current.is_private ? PRIVATE_INVESTOR_BUCKET : PUBLIC_INVESTOR_BUCKET;
+      await deletePrivateInvestorFile(current.storage_key, token, oldBucket).catch(() => undefined);
+    }
+    return { ...env.data, storage_status: "READY", has_document: true };
+  } catch (error) {
+    await deletePrivateInvestorFile(uploaded.path, token, targetBucket).catch(() => undefined);
+    throw error;
+  }
 }
 
 export async function detachAdminInvestorContentDocument(
@@ -1225,23 +1302,25 @@ export async function detachAdminInvestorContentDocument(
   csrfToken: string | null
 ): Promise<InvestorContentItem> {
   const token = await ensureCsrfToken(csrfToken);
-  const headers: Record<string, string> = {
-    Accept: "application/json",
-  };
-  if (token) {
-    headers["X-CSRF-Token"] = token;
+  const current = await fetchAdminCmsRecord<InvestorContentItem>(`investor-content/${encodeURIComponent(id)}`, token);
+  ensureLegacyDocumentMigrated(current);
+  const res = await fetch(`${API_BASE_URL}/api/admin/cms/investor-content/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: makeHeaders(token, true),
+    credentials: "include",
+    body: JSON.stringify({
+      storage_key: null,
+      document_url: null,
+      document_filename: null,
+      document_size: null,
+    }),
+  });
+  const env = await handleCmsResponse<Envelope<InvestorContentItem>>(res);
+  if (current.storage_key) {
+    const oldBucket = current.is_private ? PRIVATE_INVESTOR_BUCKET : PUBLIC_INVESTOR_BUCKET;
+    await deletePrivateInvestorFile(current.storage_key, token, oldBucket).catch(() => undefined);
   }
-
-  const res = await fetch(
-    `${API_BASE_URL}/api/admin/cms/investor-content/${encodeURIComponent(id)}/document`,
-    {
-      method: "DELETE",
-      headers,
-      credentials: "include",
-    }
-  );
-  const env = (await handleCmsResponse(res)) as Envelope<InvestorContentItem>;
-  return env.data;
+  return { ...env.data, storage_status: "NO_FILE", has_document: false };
 }
 
 export async function changeAdminInvestorContentVisibility(
@@ -1250,24 +1329,19 @@ export async function changeAdminInvestorContentVisibility(
   csrfToken: string | null
 ): Promise<InvestorContentItem> {
   const token = await ensureCsrfToken(csrfToken);
-  const headers: Record<string, string> = {
-    Accept: "application/json",
-    "Content-Type": "application/json",
-  };
-  if (token) {
-    headers["X-CSRF-Token"] = token;
-  }
+  const current = await fetchAdminCmsRecord<InvestorContentItem>(`investor-content/${encodeURIComponent(id)}`, token);
+  ensureLegacyDocumentMigrated(current);
 
   const res = await fetch(
-    `${API_BASE_URL}/api/admin/cms/investor-content/${encodeURIComponent(id)}/visibility`,
+    `${API_BASE_URL}/api/admin/investor-documents/investor-content/${encodeURIComponent(id)}/visibility`,
     {
-      method: "PATCH",
-      headers,
+      method: "POST",
+      headers: makeHeaders(token, true),
       credentials: "include",
       body: JSON.stringify({ is_private: isPrivate }),
-    }
+    },
   );
-  const env = (await handleCmsResponse(res)) as Envelope<InvestorContentItem>;
+  const env = await handleCmsResponse<Envelope<InvestorContentItem>>(res);
   return env.data;
 }
 
@@ -1277,7 +1351,13 @@ export async function changeAdminInvestorContentVisibility(
  */
 export async function fetchInvestorContent(section?: string): Promise<InvestorContentItem[]> {
   const query = section ? `?section=${encodeURIComponent(section)}` : "";
-  return api<InvestorContentItem[]>(`/investor/content${query}`);
+  const res = await fetch(`${API_BASE_URL}/api/portal/investor/content${query}`, {
+    headers: { Accept: "application/json" },
+    credentials: "include",
+    cache: "no-store",
+  });
+  const env = await handleCmsResponse<Envelope<InvestorContentItem[]>>(res);
+  return env.data || [];
 }
 
 

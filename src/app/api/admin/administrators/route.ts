@@ -212,5 +212,15 @@ export async function PATCH(request: Request) {
     }
   }
 
+  if (is_active === false) {
+    await admin.from("security_monitor_events").insert({
+      event_type: "SESSION_REVOKED",
+      actor_id: id,
+      actor_email: updated.email,
+      role: role ?? "ADMIN",
+      metadata: { scope: "administrator_deactivated_auth_ban", initiated_by: auth.user.id },
+    });
+  }
+
   return NextResponse.json({ data: updated });
 }
