@@ -28,14 +28,39 @@ export async function GET(
     return NextResponse.json({ detail: "Super administrator access required." }, { status: 403 });
   }
   const admin = createSupabaseAdminClient();
-  const columns = kind === "investor-content"
-    ? "storage_key,document_filename,is_published,is_private"
-    : "storage_key,document_filename,is_published";
-  const { data: document, error } = await admin
-    .from(config.table)
-    .select(columns)
-    .eq("id", id)
-    .maybeSingle();
+  type DocumentRecord = {
+    storage_key: string | null;
+    document_filename: string | null;
+    is_private?: boolean | null;
+  };
+  let document: DocumentRecord | null = null;
+  let error: { code?: string } | null = null;
+
+  if (kind === "investor-content") {
+    const result = await admin
+      .from("investor_content")
+      .select("storage_key,document_filename,is_published,is_private")
+      .eq("id", id)
+      .maybeSingle();
+    document = result.data as DocumentRecord | null;
+    error = result.error;
+  } else if (kind === "dividends") {
+    const result = await admin
+      .from("investor_dividends")
+      .select("storage_key,document_filename,is_published")
+      .eq("id", id)
+      .maybeSingle();
+    document = result.data as DocumentRecord | null;
+    error = result.error;
+  } else {
+    const result = await admin
+      .from("investor_kit_documents")
+      .select("storage_key,document_filename,is_published")
+      .eq("id", id)
+      .maybeSingle();
+    document = result.data as DocumentRecord | null;
+    error = result.error;
+  }
 
   if (error) {
     console.error("Admin investor document lookup failed", {
