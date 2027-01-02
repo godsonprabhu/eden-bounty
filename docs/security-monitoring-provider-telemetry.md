@@ -15,13 +15,13 @@ Configure both only as server-side environment variables. Never use a `NEXT_PUBL
 
 The integration requests a bounded rolling 24-hour window and returns aggregate counts only:
 
-- Auth log requests classified as failures (HTTP 400/401/403 or matching failure messages).
-- PostgreSQL ERROR/FATAL/PANIC log events.
+- Auth log requests with explicit HTTP 400/401/403/429 status codes. Generic message-text matching is deliberately excluded to avoid counting successful events containing words such as “error”.
+- PostgreSQL ERROR/FATAL/PANIC events, using the parsed Postgres severity field with the top-level severity as fallback.
 - API Gateway 5xx responses.
-- Storage API event totals.
+- Storage API requests identified from API Gateway paths beginning `/storage/v1/object`.
 - Per-source event totals.
 
-Raw provider log messages, SQL statements, source IP addresses, email addresses, and access tokens are not returned to the monitoring UI or CSV report.
+Raw provider log messages, SQL statements, source IP addresses, email addresses, and access tokens are not returned to the monitoring UI or CSV report. Storage counts are request totals, not confirmed successful downloads.
 
 ## Vercel production deployment telemetry
 
@@ -45,6 +45,12 @@ Only deployment metadata is retained in the monitor response:
 - Latest production deployment state and creation time.
 
 Build logs, deployment source, private deployment URLs, environment variables and credentials are not collected or exported. Failed deployment detection is an operational signal, not proof of a security incident.
+
+## Database statement auditing status
+
+Supabase exposes PostgreSQL logs through its unified log stream, but ordinary PostgreSQL logs do not provide a complete record of successful SELECT/read activity by default. Supabase documents pgAudit as the mechanism for selective statement auditing, including READ/SELECT events. The extension is available in the platform, but it must be enabled and scoped through database configuration before those events exist in the log stream.
+
+Read auditing is intentionally not enabled by this code change. It can generate high log volume and statement text can contain sensitive literal values. The staging project was inspected read-only: pgAudit is available but not installed, and the sampled PostgreSQL log records contained no pgAudit audit events. No extension was enabled and no role/database configuration was changed. Production configuration remains untouched. A production rollout requires a separately reviewed, narrow object/role scope, explicit retention/access controls, and approval before any SQL/configuration change.
 
 ## Storage event semantics
 
