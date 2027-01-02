@@ -1,4 +1,5 @@
 import type { ProviderLogSummary } from "./supabase-provider-logs";
+import type { VercelDeploymentSummary } from "./vercel-deployment-telemetry";
 
 type IncidentInput = {
   fingerprint: string;
@@ -11,10 +12,11 @@ type IncidentInput = {
 
 export function detectSecurityIncidents(input: {
   provider: ProviderLogSummary;
+  vercel?: VercelDeploymentSummary;
   securityEvents: Array<{ event_type: string; metadata?: unknown }>;
 }): IncidentInput[] {
   const detected: IncidentInput[] = [];
-  const { provider, securityEvents } = input;
+  const { provider, vercel, securityEvents } = input;
   const count = (type: string) => securityEvents.filter((event) => event.event_type === type).length;
 
   if (provider.status === "available" && provider.failedAuthRequests >= 10) {
@@ -45,6 +47,21 @@ export function detectSecurityIncidents(input: {
       severity: provider.apiGateway5xx >= 50 ? "HIGH" : "MEDIUM",
       source: "SUPABASE_EDGE_LOGS",
       metadata: { gateway_5xx_24h: provider.apiGateway5xx, threshold: 10 },
+    });
+  }
+
+  if (vercel?.status === "available" && (vercel.failedDeployments24h >= 2 || vercel.latestProductionState === "ERROR")) {
+    detected.push({
+      fingerprint: "vercel:production-deployment-failures:v1",
+      title: "Vercel production deployment failure",
+      description: `Vercel reports ${vercel.failedDeployments24h} failed production deployment(s) in the last 24 hours. Latest production deployment state: ${vercel.latestProductionState ?? "unknown"}. Review the deployment details in Vercel.`,
+      severity: vercel.failedDeployments24h >= 5 ? "HIGH" : "MEDIUM",
+      source: "VERCEL_DEPLOYMENTS",
+      metadata: {
+        failed_production_deployments_24h: vercel.failedDeployments24h,
+        latest_production_state: vercel.latestProductionState,
+        threshold: 2,
+      },
     });
   }
 
