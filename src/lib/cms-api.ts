@@ -3,8 +3,6 @@
  * Type-safe interface for Investor Content, Services, and Company Management.
  */
 
-import { api } from "@/lib/api";
-
 // Always use the same-origin Next.js rewrite so session cookies remain first-party.
 const API_BASE_URL = "";
 
