@@ -615,6 +615,7 @@ async def get_single_investor_kit_document(
 @investor_router.get("/kit-documents/{document_id}/download", summary="Authenticated private download of an investor kit document")
 async def download_investor_kit_document(
     document_id: UUID,
+    request: Request,
     auth: Annotated[PortalAuth, Depends(investor_auth)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> Response:
@@ -627,6 +628,16 @@ async def download_investor_kit_document(
     doc = (await db.execute(stmt)).scalar_one_or_none()
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Investor Kit document not found")
+    record_security_event(
+        db,
+        "INVESTOR_KIT_DOCUMENT_DOWNLOAD_REQUESTED",
+        "investor_kit_documents",
+        doc.id,
+        actor_email=auth[1].email,
+        new_state={"delivery_confirmation": "not_available_server_request_only"},
+        request=request,
+    )
+    await db.commit()
     return _kit_doc_download_response(doc)
 
 
@@ -694,6 +705,7 @@ async def download_investor_dividend(
 @investor_router.get("/documents/{document_id}/download", summary="Authenticated download of one of the investor's own documents")
 async def investor_document_download(
     document_id: UUID,
+    request: Request,
     auth: Annotated[PortalAuth, Depends(investor_auth)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> FileResponse:
@@ -705,6 +717,16 @@ async def investor_document_download(
     document = (await db.execute(stmt)).scalar_one_or_none()
     if not document:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+    record_security_event(
+        db,
+        "INVESTOR_DOCUMENT_DOWNLOAD_REQUESTED",
+        "investor_documents",
+        document.id,
+        actor_email=auth[1].email,
+        new_state={"delivery_confirmation": "not_available_server_request_only"},
+        request=request,
+    )
+    await db.commit()
     return document_response(document)
 
 
