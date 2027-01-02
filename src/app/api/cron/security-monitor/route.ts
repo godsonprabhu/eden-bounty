@@ -100,11 +100,14 @@ export async function GET(request: Request) {
     finalStatus = "FAILED";
     return NextResponse.json({ detail: "Security monitoring execution failed." }, { status: 503, headers: { "Cache-Control": "no-store" } });
   } finally {
-    await admin.rpc("release_security_monitor_lease", {
-      p_token: leaseToken,
-      p_status: finalStatus,
-    }).then(({ error }) => {
+    try {
+      const { error } = await admin.rpc("release_security_monitor_lease", {
+        p_token: leaseToken,
+        p_status: finalStatus,
+      });
       if (error) console.error("Security monitor lease release failed.");
-    }).catch(() => console.error("Security monitor lease release failed."));
+    } catch {
+      console.error("Security monitor lease release failed.");
+    }
   }
 }
