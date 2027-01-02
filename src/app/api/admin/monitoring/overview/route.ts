@@ -67,7 +67,7 @@ export async function GET(request: Request) {
       .limit(50),
     admin
       .from("security_monitor_events")
-      .select("id,occurred_at,actor_email,event_type,role,metadata,session_fingerprint")
+      .select("id,occurred_at,actor_id,actor_email,event_type,role,metadata,session_fingerprint")
       .gte("occurred_at", since)
       .order("occurred_at", { ascending: false })
       .limit(100),
@@ -158,6 +158,7 @@ export async function GET(request: Request) {
     vercel: vercelDeployments,
     securityEvents: (securityResult.data ?? []).map((row) => ({
       event_type: row.event_type,
+      actor_id: row.actor_id,
       metadata: row.metadata,
     })),
   });
@@ -221,7 +222,7 @@ export async function GET(request: Request) {
     providerLogs,
     vercelDeployments,
     scheduledMonitor,
-    incidentDetection: { status: incidentDetectionStatus, rulesEvaluated: 6, incidentsDetected: detectedIncidents.length },
+    incidentDetection: { status: incidentDetectionStatus, rulesEvaluated: 7, incidentsDetected: detectedIncidents.length },
     windowHours: 24,
     metrics: {
       successfulSignIns: securityEvents.filter((event) => event.action === "SIGN_IN_SUCCEEDED").length,
