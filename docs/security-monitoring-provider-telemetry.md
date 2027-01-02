@@ -46,6 +46,12 @@ Only deployment metadata is retained in the monitor response:
 
 Build logs, deployment source, private deployment URLs, environment variables and credentials are not collected or exported. Failed deployment detection is an operational signal, not proof of a security incident.
 
+## Storage event semantics
+
+The admin private-storage route issues a 60-second signed URL and records `STORAGE_OBJECT_SIGNED_URL_ISSUED`. This confirms that the server created a signed download link; it does not prove that the recipient fetched or saved the file. Historical `STORAGE_OBJECT_DOWNLOADED` rows are retained for compatibility but must not be interpreted as verified client downloads.
+
+The investor portal's separate legacy `/investor/documents/{id}/download` path is not yet covered by a verified Next.js download-stream event. Therefore, confirmed investor file-download completion remains explicitly unsupported.
+
 ## Free scheduled execution
 
 Vercel Hobby Cron does not support a 15-minute schedule. To avoid a paid-plan dependency, the monitoring branch uses a GitHub Actions scheduled workflow at a 15-minute cadence. GitHub scheduled workflows run from the repository's default branch and can be delayed during periods of high GitHub load; this is best-effort scheduling, not a hard real-time SLA.
@@ -55,7 +61,7 @@ Required GitHub configuration before activation:
 - Repository secret `CRON_SECRET`: the same high-entropy value configured in the deployed server environment.
 - Repository variable `SECURITY_MONITOR_URL`: exactly `https://www.edenbounty.org`. The scheduler rejects alternate hosts so the bearer secret cannot be forwarded through an HTTP redirect.
 
-The workflow sends only an authenticated request to the monitor endpoint. It does not receive or store provider tokens. It becomes active on the default branch only after the reviewed workflow is merged there. No paid Vercel upgrade is required.
+The workflow sends only an authenticated request to the monitor endpoint. It does not receive or store provider tokens. It also refuses to run outside the repository default branch, preventing a feature-branch manual dispatch from invoking production. It becomes active on the default branch only after the reviewed changes are merged there. No paid Vercel upgrade is required.
 
 ## Status interpretation
 
