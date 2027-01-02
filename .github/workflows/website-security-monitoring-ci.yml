@@ -211,6 +211,8 @@ jobs:
 
       - name: Security incident detection threshold tests
         run: node --experimental-strip-types --test src/lib/security/detect-incidents.test.ts
+      - name: Supabase provider telemetry classification tests
+        run: node --experimental-strip-types --test src/lib/security/supabase-provider-logs.test.ts
 
       - name: ESLint
         run: npm run lint
