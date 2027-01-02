@@ -995,14 +995,11 @@ export async function uploadAdminInvestorKitDocumentFile(
       storage_key: uploaded.path,
       is_published: true,
     }, token);
-    try {
-      return await updateAdminInvestorKitDocument(created.id, {
-        document_url: getAdminKitDocumentDownloadUrl(created.id),
-      }, token);
-    } catch (error) {
-      await deleteAdminInvestorKitDocument(created.id, token).catch(() => undefined);
-      throw error;
-    }
+    return {
+      ...created,
+      document_url: getAdminKitDocumentDownloadUrl(created.id),
+      storage_status: "READY",
+    };
   } catch (error) {
     await deletePrivateInvestorFile(uploaded.path, token).catch(() => undefined);
     throw error;
