@@ -411,7 +411,10 @@ export async function deleteAdminInvestorContent(
     credentials: "include",
   });
   await handleCmsResponse(res);
-  if (current.storage_key) await deletePrivateInvestorFile(current.storage_key, token).catch(() => undefined);
+  if (current.storage_key) {
+    const oldBucket = current.is_private ? PRIVATE_INVESTOR_BUCKET : PUBLIC_INVESTOR_BUCKET;
+    await deletePrivateInvestorFile(current.storage_key, token, oldBucket).catch(() => undefined);
+  }
 }
 
 // ----------------------------------------------------------------------
@@ -1268,10 +1271,12 @@ export async function uploadAdminInvestorContentDocument(
   const token = await ensureCsrfToken(options?.csrfToken ?? null);
   const current = await fetchAdminCmsRecord<InvestorContentItem>(`investor-content/${encodeURIComponent(id)}`, token);
   ensureLegacyDocumentMigrated(current);
+  const targetBucket = isPrivate ? PRIVATE_INVESTOR_BUCKET : PUBLIC_INVESTOR_BUCKET;
   const uploaded = await uploadPrivateInvestorFile(
     `investor-content/${encodeURIComponent(id)}`,
     file,
     token,
+    targetBucket,
   );
   try {
     const res = await fetch(`${API_BASE_URL}/api/admin/cms/investor-content/${encodeURIComponent(id)}`, {
@@ -1287,7 +1292,10 @@ export async function uploadAdminInvestorContentDocument(
       }),
     });
     const env = await handleCmsResponse<Envelope<InvestorContentItem>>(res);
-    if (current.storage_key) await deletePrivateInvestorFile(current.storage_key, token).catch(() => undefined);
+    if (current.storage_key) {
+      const oldBucket = current.is_private ? PRIVATE_INVESTOR_BUCKET : PUBLIC_INVESTOR_BUCKET;
+      await deletePrivateInvestorFile(current.storage_key, token, oldBucket).catch(() => undefined);
+    }
     return { ...env.data, storage_status: "READY", has_document: true };
   } catch (error) {
     await deletePrivateInvestorFile(uploaded.path, token).catch(() => undefined);
@@ -1314,7 +1322,10 @@ export async function detachAdminInvestorContentDocument(
     }),
   });
   const env = await handleCmsResponse<Envelope<InvestorContentItem>>(res);
-  if (current.storage_key) await deletePrivateInvestorFile(current.storage_key, token).catch(() => undefined);
+  if (current.storage_key) {
+    const oldBucket = current.is_private ? PRIVATE_INVESTOR_BUCKET : PUBLIC_INVESTOR_BUCKET;
+    await deletePrivateInvestorFile(current.storage_key, token, oldBucket).catch(() => undefined);
+  }
   return { ...env.data, storage_status: "NO_FILE", has_document: false };
 }
 
