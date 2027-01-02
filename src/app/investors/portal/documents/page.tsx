@@ -2,7 +2,6 @@
 
 import { Download, FileText } from "lucide-react";
 import { apiUrl } from "@/lib/api";
-import { apiUrl } from "@/lib/api";
 import { Empty, fmtBytes, fmtDate, humanize, PageHeader, Panel, Resource, Table, td, tdStrong, useResource } from "@/components/portal/ui";
 import type { InvestorDocument } from "@/types/portal";
 
