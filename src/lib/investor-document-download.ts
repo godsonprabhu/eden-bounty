@@ -14,31 +14,58 @@ export async function createInvestorDocumentDownloadResponse(
   table: InvestorDocumentTable,
   resource: string,
   documentId: string,
-  investorScoped: boolean,
 ) {
   if (!UUID_PATTERN.test(documentId)) {
     return NextResponse.json({ detail: "Document not found." }, { status: 404 });
   }
 
   const admin = createSupabaseAdminClient();
-  const columns = table === "investor_content"
-    ? "id,storage_key,document_filename,is_published,is_private"
-    : "id,storage_key,document_filename,is_published";
-  let query = admin
-    .from(table)
-    .select(columns)
-    .eq("id", documentId)
-    .eq("is_published", true);
+  type DocumentRecord = {
+    id: string;
+    storage_key: string | null;
+    document_filename: string | null;
+    is_private?: boolean | null;
+  };
+  let document: DocumentRecord | null = null;
+  let lookupError: { code?: string } | null = null;
 
-  if (investorScoped) query = query.eq("investor_id", actor.id);
-  if (table === "investor_content") query = query.eq("status", "PUBLISHED");
+  if (table === "investor_content") {
+    const result = await admin
+      .from("investor_content")
+      .select("id,storage_key,document_filename,is_published,is_private")
+      .eq("id", documentId)
+      .eq("is_published", true)
+      .eq("status", "PUBLISHED")
+      .maybeSingle();
+    document = result.data as DocumentRecord | null;
+    lookupError = result.error;
+  } else if (table === "investor_kit_documents") {
+    const result = await admin
+      .from("investor_kit_documents")
+      .select("id,storage_key,document_filename,is_published")
+      .eq("id", documentId)
+      .eq("investor_id", actor.id)
+      .eq("is_published", true)
+      .maybeSingle();
+    document = result.data as DocumentRecord | null;
+    lookupError = result.error;
+  } else {
+    const result = await admin
+      .from("investor_dividends")
+      .select("id,storage_key,document_filename,is_published")
+      .eq("id", documentId)
+      .eq("investor_id", actor.id)
+      .eq("is_published", true)
+      .maybeSingle();
+    document = result.data as DocumentRecord | null;
+    lookupError = result.error;
+  }
 
-  const { data: document, error } = await query.maybeSingle();
-  if (error) {
+  if (lookupError) {
     console.error("Investor document lookup failed", {
       resource,
       investorId: actor.id,
-      code: error.code ?? null,
+      code: lookupError.code ?? null,
     });
     return NextResponse.json({ detail: "Unable to retrieve this document." }, { status: 500 });
   }
