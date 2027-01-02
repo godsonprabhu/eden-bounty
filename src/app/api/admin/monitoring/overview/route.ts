@@ -153,15 +153,26 @@ export async function GET(request: Request) {
     };
   });
 
+  const investorDownloadAuditEvents = (auditResult.data ?? [])
+    .filter((row) => row.action === "INVESTOR_DOCUMENT_DOWNLOAD_REQUESTED" || row.action === "INVESTOR_KIT_DOCUMENT_DOWNLOAD_REQUESTED")
+    .map((row) => ({
+      event_type: row.action,
+      actor_id: row.actor_email,
+      role: "INVESTOR",
+      metadata: row.new_state,
+    }));
   const detectedIncidents = detectSecurityIncidents({
     provider: providerLogs,
     vercel: vercelDeployments,
-    securityEvents: (securityResult.data ?? []).map((row) => ({
-      event_type: row.event_type,
-      actor_id: row.actor_id,
-      role: row.role,
-      metadata: row.metadata,
-    })),
+    securityEvents: [
+      ...(securityResult.data ?? []).map((row) => ({
+        event_type: row.event_type,
+        actor_id: row.actor_id,
+        role: row.role,
+        metadata: row.metadata,
+      })),
+      ...investorDownloadAuditEvents,
+    ],
   });
 
   let incidentDetectionStatus: "available" | "write_failed" = "available";
@@ -236,12 +247,12 @@ export async function GET(request: Request) {
       sessionExpirationsRecorded: securityEvents.filter((event) => event.action === "SESSION_EXPIRED").length,
       sessionRefreshFailures: securityEvents.filter((event) => event.action === "SESSION_REFRESH_FAILED").length,
       privateStorageSignedUrlsIssued: securityEvents.filter((event) => event.action === "STORAGE_OBJECT_SIGNED_URL_ISSUED").length,
-      investorDocumentSignedUrlsIssued: (securityResult.data ?? []).filter((row) =>
+      investorDocumentDownloadRequests: (securityResult.data ?? []).filter((row) =>
         row.event_type === "STORAGE_OBJECT_SIGNED_URL_ISSUED" && row.role === "INVESTOR"
         && ["investor_document", "investor_kit_document"].includes(
           row.metadata && typeof row.metadata === "object" ? String((row.metadata as Record<string, unknown>).resource ?? "") : "",
         ),
-      ).length,
+      ).length + investorDownloadAuditEvents.length,
       privateStorageUploads: securityEvents.filter((event) => event.action === "STORAGE_OBJECT_UPLOADED").length,
       privateStorageDeletions: securityEvents.filter((event) => event.action === "STORAGE_OBJECT_DELETED").length,
       investorDocumentListAccesses: securityEvents.filter((event) => event.action === "INVESTOR_DOCUMENT_LIST_ACCESSED").length,
