@@ -29,7 +29,7 @@ export async function POST(
   const admin = createSupabaseAdminClient();
   const { data: current, error: lookupError } = await admin
     .from("investor_content")
-    .select("id,storage_key,is_private,document_filename")
+    .select("id,storage_key,is_private,document_filename,document_url")
     .eq("id", id)
     .maybeSingle();
 
@@ -41,6 +41,12 @@ export async function POST(
   }
 
   const targetPrivate = body.is_private as boolean;
+  if (!current.storage_key && current.document_url && current.is_private !== targetPrivate) {
+    return NextResponse.json(
+      { detail: "Migrate the legacy attachment before changing its visibility." },
+      { status: 409 },
+    );
+  }
   if (!current.storage_key || current.is_private === targetPrivate) {
     const { data, error } = await admin
       .from("investor_content")
