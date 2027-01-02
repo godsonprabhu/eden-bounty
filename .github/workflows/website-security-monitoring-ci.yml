@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - feat/website-security-monitoring
+      - release/v2.2.0-rc1
     paths:
       - "src/**"
       - "supabase/migrations/**"
@@ -12,7 +13,7 @@ on:
       - "tsconfig.json"
       - "next.config.ts"
       - "backend/**"
-      - ".github/workflows/website-security-monitoring-ci.yml"
+      - ".github/workflows/**"
   push:
     branches:
       - feat/monitoring-incident-management
