@@ -49,7 +49,11 @@ export function InvestorKitView() {
   }, {});
 
   const handleDownload = (doc: InvestorKitDocumentItem) => {
-    window.location.assign(`/api/portal/investor/kit-documents/${encodeURIComponent(doc.id)}/download`);
+    if (doc.document_url) {
+      window.open(doc.document_url, "_blank", "noopener,noreferrer");
+    } else {
+      alert(`Document ${doc.document_filename || doc.title} is currently being prepared by central administration.`);
+    }
   };
 
   return (
