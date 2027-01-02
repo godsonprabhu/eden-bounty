@@ -58,7 +58,7 @@ export async function GET(request: Request) {
 
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const admin = createSupabaseAdminClient();
-  const [auditResult, securityResult, providerLogs, vercelDeployments, runtimeResult] = await Promise.all([
+  const [auditResult, securityResult, auditDownloadResult, providerLogs, vercelDeployments, runtimeResult] = await Promise.all([
     admin
       .from("audit_logs")
       .select("id,timestamp,actor_email,action,entity_table,new_state")
@@ -71,6 +71,12 @@ export async function GET(request: Request) {
       .gte("occurred_at", since)
       .order("occurred_at", { ascending: false })
       .limit(100),
+    admin.from("audit_logs")
+      .select("action,actor_email,new_state")
+      .in("action", ["INVESTOR_DOCUMENT_DOWNLOAD_REQUESTED", "INVESTOR_KIT_DOCUMENT_DOWNLOAD_REQUESTED"])
+      .gte("timestamp", since)
+      .order("timestamp", { ascending: false })
+      .limit(5000),
     getSupabaseProviderLogSummary(),
     getVercelDeploymentSummary(),
     admin.from("security_monitor_runtime")
@@ -85,7 +91,7 @@ export async function GET(request: Request) {
       { status: 503, headers: noStore },
     );
   }
-  if (auditResult.error) {
+  if (auditResult.error || auditDownloadResult.error) {
     return NextResponse.json(
       { detail: "Monitoring data is temporarily unavailable." },
       { status: 503, headers: noStore },
@@ -153,8 +159,7 @@ export async function GET(request: Request) {
     };
   });
 
-  const investorDownloadAuditEvents = (auditResult.data ?? [])
-    .filter((row) => row.action === "INVESTOR_DOCUMENT_DOWNLOAD_REQUESTED" || row.action === "INVESTOR_KIT_DOCUMENT_DOWNLOAD_REQUESTED")
+  const investorDownloadAuditEvents = (auditDownloadResult.data ?? [])
     .map((row) => ({
       event_type: row.action,
       actor_id: row.actor_email,
