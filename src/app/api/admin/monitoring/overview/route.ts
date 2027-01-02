@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireAdminUser } from "@/lib/admin-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getSupabaseProviderLogSummary } from "@/lib/security/supabase-provider-logs";
+import { detectSecurityIncidents } from "@/lib/security/detect-incidents";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -115,6 +116,31 @@ export async function GET(request: Request) {
   });
 
   const providerLogs = await getSupabaseProviderLogSummary();
+  const detectedIncidents = detectSecurityIncidents({
+    provider: providerLogs,
+    securityEvents: (securityResult.data ?? []).map((row) => ({
+      event_type: row.event_type,
+      metadata: row.metadata,
+    })),
+  });
+
+  // Incident writes are idempotent by fingerprint and remain service-role-only.
+  // A failure is surfaced as degraded detection rather than silently treated as zero incidents.
+  let incidentDetectionStatus: "available" | "write_failed" = "available";
+  if (detectedIncidents.length) {
+    const incidentWrites = await Promise.all(detectedIncidents.map((incident) =>
+      admin.from("security_monitor_incidents").upsert({
+        fingerprint: incident.fingerprint,
+        title: incident.title,
+        description: incident.description,
+        severity: incident.severity,
+        source: incident.source,
+        metadata: incident.metadata,
+        last_seen_at: new Date().toISOString(),
+      }, { onConflict: "fingerprint", ignoreDuplicates: false }),
+    ));
+    if (incidentWrites.some((result) => result.error)) incidentDetectionStatus = "write_failed";
+  }
 
   const events = [...securityEvents, ...auditEvents]
     .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
@@ -143,6 +169,7 @@ export async function GET(request: Request) {
     databaseAuditAccess: "available",
     databaseActivity,
     providerLogs,
+    incidentDetection: { status: incidentDetectionStatus, rulesEvaluated: 5, incidentsDetected: detectedIncidents.length },
     windowHours: 24,
     metrics: {
       successfulSignIns: securityEvents.filter((event) => event.action === "SIGN_IN_SUCCEEDED").length,
@@ -186,6 +213,7 @@ export async function GET(request: Request) {
       investorFileDownloadConfirmation: false,
       infrastructureLogs: false,
       dataExfiltrationDetection: false,
+      thresholdBasedIncidentDetection: incidentDetectionStatus === "available",
     },
   }, { headers: noStore });
 }
