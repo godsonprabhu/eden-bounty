@@ -1292,7 +1292,7 @@ export async function uploadAdminInvestorContentDocument(
     }
     return { ...env.data, storage_status: "READY", has_document: true };
   } catch (error) {
-    await deletePrivateInvestorFile(uploaded.path, token).catch(() => undefined);
+    await deletePrivateInvestorFile(uploaded.path, token, targetBucket).catch(() => undefined);
     throw error;
   }
 }
