@@ -3,6 +3,7 @@ import { requireAdminUser } from "@/lib/admin-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 const PRIVATE_BUCKET = "eden-bounty-private";
+const PUBLIC_BUCKET = "eden-bounty-public";
 const UUID_PATTERN = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const RESOURCES = {
   "kit-documents": { table: "investor_kit_documents", resource: "investor_kit_document" },
@@ -29,7 +30,7 @@ export async function GET(
   const admin = createSupabaseAdminClient();
   const { data: document, error } = await admin
     .from(config.table)
-    .select("storage_key,document_filename,is_published")
+    .select("storage_key,document_filename,is_published,is_private")
     .eq("id", id)
     .maybeSingle();
 
@@ -50,6 +51,14 @@ export async function GET(
     .pop()!
     .replace(/[\\r\\n"']/g, "_")
     .slice(0, 180);
+
+  const isPublicContent = kind === "investor-content" && document.is_private === false;
+  if (isPublicContent) {
+    const { data: publicFile } = admin.storage.from(PUBLIC_BUCKET).getPublicUrl(document.storage_key);
+    return NextResponse.redirect(publicFile.publicUrl, {
+      headers: { "Cache-Control": "no-store, private", "Referrer-Policy": "no-referrer" },
+    });
+  }
 
   const { data: signed, error: signingError } = await admin.storage
     .from(PRIVATE_BUCKET)
