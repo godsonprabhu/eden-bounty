@@ -27,6 +27,7 @@ from app.models.enquiry import (
 from app.models.portal import (
     Investment,
     InvestorDocument,
+    InvestorKitDocument,
     InvestorUpdate,
     Order,
     OrderStatusHistory,
@@ -44,7 +45,7 @@ INVESTOR_COOKIE = settings.INVESTOR_SESSION_COOKIE_NAME
 PDF = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n"
 
 _TABLES = [
-    AuditLog, ShipmentEvent, Shipment, OrderStatusHistory, Order, InvestorDocument, InvestorUpdate,
+    AuditLog, ShipmentEvent, Shipment, OrderStatusHistory, Order, InvestorDocument, InvestorKitDocument, InvestorUpdate,
     Investment, EnquiryNote, EnquiryStatusHistory, EnquiryAssignment, Enquiry, PortalSession,
     PortalUser, AdminSession, AdminUserRole, AdminUser,
 ]
@@ -747,3 +748,35 @@ async def test_expired_portal_session_is_rejected_and_removed(db_session, async_
     await db_session.commit()
     assert (await get(async_client, "/investor/me", investor)).status_code == 401
     assert (await db_session.execute(select(func.count()).select_from(PortalSession))).scalar_one() == 0
+
+
+async def test_investor_kit_download_request_is_audited(db_session, async_client, tmp_path):
+    admin = await admin_session(db_session, async_client)
+    investor = await create_account(async_client, admin, "INVESTOR", "kit-owner@example.com")
+    session = await login_investor(async_client, "kit-owner@example.com")
+
+    private_dir = tmp_path / "private"
+    private_dir.mkdir(parents=True, exist_ok=True)
+    (private_dir / "kit-document.pdf").write_bytes(PDF)
+    document = InvestorKitDocument(
+        investor_id=uuid.UUID(investor["id"]),
+        title="Confidential Investor Kit",
+        document_filename="kit-document.pdf",
+        document_size="1 KB",
+        storage_key="kit-document.pdf",
+        is_published=True,
+        published_at=datetime.now(UTC),
+    )
+    db_session.add(document)
+    await db_session.commit()
+
+    response = await get(async_client, f"/investor/kit-documents/{document.id}/download", session)
+    assert response.status_code == 200
+    assert response.content == PDF
+
+    events = (await db_session.execute(
+        select(AuditLog).where(AuditLog.action == "INVESTOR_KIT_DOCUMENT_DOWNLOAD_REQUESTED")
+    )).scalars().all()
+    assert len(events) == 1
+    assert events[0].actor_email == "kit-owner@example.com"
+    assert events[0].new_state == {"delivery_confirmation": "not_available_server_request_only"}
