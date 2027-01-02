@@ -30,10 +30,10 @@ export async function getSupabaseProviderLogSummary(): Promise<ProviderLogSummar
   const startSql = start.toISOString().slice(0, 19).replace("T", " ");
   const endSql = end.toISOString().slice(0, 19).replace("T", " ");
   const sql = `SELECT source, count() AS total,
-    countIf(source = 'auth_logs' AND (toInt32OrZero(log_attributes['status']) IN (400,401,403) OR match(lower(event_message), 'failed|invalid|denied|error'))) AS auth_failures,
-    countIf(source = 'postgres_logs' AND upper(severity_text) IN ('ERROR','FATAL','PANIC')) AS database_errors,
+    countIf(source = 'auth_logs' AND toInt32OrZero(log_attributes['status']) IN (400,401,403,429)) AS auth_failures,
+    countIf(source = 'postgres_logs' AND upper(coalesce(nullIf(log_attributes['parsed.error_severity'], ''), severity_text)) IN ('ERROR','FATAL','PANIC')) AS database_errors,
     countIf(source = 'edge_logs' AND toInt32OrZero(log_attributes['response.status_code']) >= 500) AS gateway_5xx,
-    countIf(source = 'storage_logs') AS storage_events
+    countIf(source = 'edge_logs' AND startsWith(log_attributes['request.path'], '/storage/v1/object')) AS storage_events
     FROM logs WHERE timestamp >= toDateTime64('${startSql}', 3) AND timestamp <= toDateTime64('${endSql}', 3)
     GROUP BY source ORDER BY source LIMIT 50`;
   const url = new URL(`${LOG_API}/${encodeURIComponent(projectRef)}/analytics/endpoints/logs`);
