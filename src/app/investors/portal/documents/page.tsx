@@ -5,7 +5,7 @@ import { Empty, fmtBytes, fmtDate, humanize, PageHeader, Panel, Resource, Table,
 import type { InvestorDocument } from "@/types/portal";
 
 export default function InvestorDocumentsPage() {
-  const documents = useResource<InvestorDocument[]>("/investor/documents");
+  const documents = useResource<InvestorDocument[]>("/api/portal/investor/documents");
   return (
     <>
       <PageHeader
