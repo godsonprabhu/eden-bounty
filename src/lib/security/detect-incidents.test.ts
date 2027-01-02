@@ -13,14 +13,26 @@ const emptyProvider = {
   generatedAt: new Date().toISOString(),
 };
 
+const healthyVercel = {
+  status: "available" as const,
+  projectIdConfigured: true,
+  productionDeployments24h: 2,
+  failedDeployments24h: 0,
+  activeDeployments: 0,
+  latestProductionState: "READY",
+  latestProductionCreatedAt: new Date().toISOString(),
+  generatedAt: new Date().toISOString(),
+};
+
 test("does not create incidents below thresholds", () => {
-  const incidents = detectSecurityIncidents({ provider: emptyProvider, securityEvents: [] });
+  const incidents = detectSecurityIncidents({ provider: emptyProvider, vercel: healthyVercel, securityEvents: [] });
   assert.equal(incidents.length, 0);
 });
 
 test("creates provider incidents at defined thresholds", () => {
   const incidents = detectSecurityIncidents({
     provider: { ...emptyProvider, failedAuthRequests: 10, databaseErrors: 5, apiGateway5xx: 10 },
+    vercel: healthyVercel,
     securityEvents: [],
   });
   assert.deepEqual(incidents.map((item) => item.fingerprint), [
@@ -33,6 +45,27 @@ test("creates provider incidents at defined thresholds", () => {
 test("does not infer provider incidents when telemetry is unavailable", () => {
   const incidents = detectSecurityIncidents({
     provider: { ...emptyProvider, status: "unavailable", failedAuthRequests: 99, databaseErrors: 99, apiGateway5xx: 99 },
+    vercel: { ...healthyVercel, status: "unavailable", failedDeployments24h: 99, latestProductionState: "ERROR" },
+    securityEvents: [],
+  });
+  assert.equal(incidents.length, 0);
+});
+
+test("detects failed Vercel production deployments", () => {
+  const incidents = detectSecurityIncidents({
+    provider: emptyProvider,
+    vercel: { ...healthyVercel, failedDeployments24h: 2, latestProductionState: "ERROR" },
+    securityEvents: [],
+  });
+  assert.equal(incidents.length, 1);
+  assert.equal(incidents[0].fingerprint, "vercel:production-deployment-failures:v1");
+  assert.equal(incidents[0].source, "VERCEL_DEPLOYMENTS");
+});
+
+test("does not create a Vercel incident when deployment telemetry is not configured", () => {
+  const incidents = detectSecurityIncidents({
+    provider: emptyProvider,
+    vercel: { ...healthyVercel, status: "not_configured", failedDeployments24h: 20, latestProductionState: "ERROR" },
     securityEvents: [],
   });
   assert.equal(incidents.length, 0);
@@ -40,14 +73,14 @@ test("does not infer provider incidents when telemetry is unavailable", () => {
 
 test("detects repeated investor data failures", () => {
   const securityEvents = Array.from({ length: 5 }, () => ({ event_type: "INVESTOR_FINANCIAL_DATA_FAILED" }));
-  const incidents = detectSecurityIncidents({ provider: emptyProvider, securityEvents });
+  const incidents = detectSecurityIncidents({ provider: emptyProvider, vercel: healthyVercel, securityEvents });
   assert.equal(incidents.length, 1);
   assert.equal(incidents[0].severity, "MEDIUM");
 });
 
 test("escalates high-volume authentication failure bursts", () => {
   const securityEvents = Array.from({ length: 40 }, () => ({ event_type: "SIGN_IN_FAILED" }));
-  const incidents = detectSecurityIncidents({ provider: emptyProvider, securityEvents });
+  const incidents = detectSecurityIncidents({ provider: emptyProvider, vercel: healthyVercel, securityEvents });
   assert.equal(incidents.length, 1);
   assert.equal(incidents[0].severity, "HIGH");
 });
