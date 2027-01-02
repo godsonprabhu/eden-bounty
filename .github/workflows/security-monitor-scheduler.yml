@@ -25,10 +25,10 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$CRON_SECRET" || { echo "::error::CRON_SECRET repository secret is missing."; exit 1; }
-          case "$SECURITY_MONITOR_URL" in
-            https://edenbounty.org|https://www.edenbounty.org) ;;
-            *) echo "::error::SECURITY_MONITOR_URL must be the approved Eden Bounty HTTPS origin."; exit 1 ;;
-          esac
+          test "$SECURITY_MONITOR_URL" = "https://www.edenbounty.org" || {
+            echo "::error::SECURITY_MONITOR_URL must be exactly https://www.edenbounty.org to prevent credential forwarding through redirects."
+            exit 1
+          }
 
       - name: Execute security monitor
         env:
