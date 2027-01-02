@@ -647,6 +647,13 @@ async def test_investor_documents_are_private_and_owner_only(db_session, async_c
     assert download.headers["cache-control"] == "private, no-store"
     assert "attachment" in download.headers["content-disposition"]
 
+    download_audit = (await db_session.execute(
+        select(AuditLog).where(AuditLog.action == "INVESTOR_DOCUMENT_DOWNLOAD_REQUESTED")
+    )).scalars().all()
+    assert len(download_audit) == 1
+    assert download_audit[0].actor_email == "one@example.com"
+    assert download_audit[0].new_state == {"delivery_confirmation": "not_available_server_request_only"}
+
     # Another investor, a customer, and anonymous visitors cannot list or download it.
     assert (await get(async_client, "/investor/documents", s2)).json()["data"] == []
     assert (await get(async_client, f"/investor/documents/{doc['id']}/download", s2)).status_code == 404
