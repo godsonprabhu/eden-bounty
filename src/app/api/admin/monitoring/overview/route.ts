@@ -58,7 +58,7 @@ export async function GET(request: Request) {
 
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const admin = createSupabaseAdminClient();
-  const [auditResult, securityResult, providerLogs, vercelDeployments] = await Promise.all([
+  const [auditResult, securityResult, providerLogs, vercelDeployments, runtimeResult] = await Promise.all([
     admin
       .from("audit_logs")
       .select("id,timestamp,actor_email,action,entity_table,new_state")
@@ -73,6 +73,10 @@ export async function GET(request: Request) {
       .limit(100),
     getSupabaseProviderLogSummary(),
     getVercelDeploymentSummary(),
+    admin.from("security_monitor_runtime")
+      .select("last_started_at,last_completed_at,last_status,lease_expires_at")
+      .eq("lock_name", "scheduled-detection")
+      .maybeSingle(),
   ]);
 
   if (securityResult.error) {
@@ -87,6 +91,37 @@ export async function GET(request: Request) {
       { status: 503, headers: noStore },
     );
   }
+
+  const runtimeRow = runtimeResult.error ? null : runtimeResult.data;
+  const now = Date.now();
+  const lastCompletedMs = runtimeRow?.last_completed_at ? new Date(runtimeRow.last_completed_at).getTime() : null;
+  const leaseExpiryMs = runtimeRow?.lease_expires_at ? new Date(runtimeRow.lease_expires_at).getTime() : null;
+  const runStatus = runtimeRow?.last_status ?? null;
+  let scheduledMonitorStatus = "unavailable";
+  if (runtimeRow) {
+    if (runStatus === "RUNNING" && leaseExpiryMs !== null && leaseExpiryMs > now) {
+      scheduledMonitorStatus = "running";
+    } else if (runStatus === "RUNNING" || !lastCompletedMs || now - lastCompletedMs > 30 * 60 * 1000) {
+      scheduledMonitorStatus = "stale";
+    } else if (runStatus === "FAILED") {
+      scheduledMonitorStatus = "failed";
+    } else if (runStatus === "DEGRADED") {
+      scheduledMonitorStatus = "degraded";
+    } else if (runStatus === "SUCCEEDED") {
+      scheduledMonitorStatus = "healthy";
+    } else {
+      scheduledMonitorStatus = "not_started";
+    }
+  }
+  const scheduledMonitor = {
+    status: scheduledMonitorStatus,
+    lastRunStatus: runStatus,
+    lastStartedAt: runtimeRow?.last_started_at ?? null,
+    lastCompletedAt: runtimeRow?.last_completed_at ?? null,
+    leaseExpiresAt: runtimeRow?.lease_expires_at ?? null,
+    staleAfterMinutes: 30,
+    limitation: runtimeResult.error ? "Execution history is unavailable until the runtime migration is applied." : undefined,
+  };
 
   const auditEvents: MonitoringEvent[] = (auditResult.data ?? []).map((row) => {
     const state = row.new_state && typeof row.new_state === "object"
@@ -139,10 +174,10 @@ export async function GET(request: Request) {
     } else {
       const existingByFingerprint = new Map((existingIncidents ?? []).map((row) => [row.fingerprint, row.last_seen_at]));
       const recurrenceWindowMs = 15 * 60 * 1000;
-      const now = Date.now();
+      const nowMs = Date.now();
       const dueIncidents = detectedIncidents.filter((incident) => {
         const lastSeen = existingByFingerprint.get(incident.fingerprint);
-        return !lastSeen || now - new Date(lastSeen).getTime() >= recurrenceWindowMs;
+        return !lastSeen || nowMs - new Date(lastSeen).getTime() >= recurrenceWindowMs;
       });
       const incidentWrites = await Promise.all(dueIncidents.map((incident) =>
         admin.from("security_monitor_incidents").upsert({
@@ -152,7 +187,7 @@ export async function GET(request: Request) {
           severity: incident.severity,
           source: incident.source,
           metadata: incident.metadata,
-          last_seen_at: new Date(now).toISOString(),
+          last_seen_at: new Date(nowMs).toISOString(),
         }, { onConflict: "fingerprint", ignoreDuplicates: false }),
       ));
       if (incidentWrites.some((result) => result.error)) incidentDetectionStatus = "write_failed";
@@ -185,6 +220,7 @@ export async function GET(request: Request) {
     databaseActivity,
     providerLogs,
     vercelDeployments,
+    scheduledMonitor,
     incidentDetection: { status: incidentDetectionStatus, rulesEvaluated: 6, incidentsDetected: detectedIncidents.length },
     windowHours: 24,
     metrics: {
@@ -220,6 +256,7 @@ export async function GET(request: Request) {
       providerStorageLogs: providerLogs.status === "available",
       providerApiGatewayLogs: providerLogs.status === "available",
       vercelDeploymentHealth: vercelDeployments.status === "available",
+      scheduledMonitorExecutionHistory: !runtimeResult.error,
       applicationAuthEvents: true,
       sessionCreationAndLogoutEvents: true,
       sessionExpiryAndRevocationEvents: false,
