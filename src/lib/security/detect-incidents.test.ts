@@ -143,3 +143,21 @@ test("detects legacy authenticated investor file-stream requests", () => {
   assert.equal(incidents[0].fingerprint, "application:investor-document-download-request-volume:v1");
   assert.equal(incidents[0].metadata.highest_actor_download_request_count, 30);
 });
+
+test("counts all Supabase investor document categories in download request monitoring", () => {
+  const resources = [
+    "investor_document",
+    "investor_kit_document",
+    "investor_dividend_document",
+    "investor_content_document",
+  ];
+  const securityEvents = Array.from({ length: 32 }, (_, index) => ({
+    event_type: "STORAGE_OBJECT_SIGNED_URL_ISSUED",
+    actor_id: "investor-b",
+    role: "INVESTOR",
+    metadata: { resource: resources[index % resources.length] },
+  }));
+  const incidents = detectSecurityIncidents({ provider: emptyProvider, vercel: healthyVercel, securityEvents });
+  assert.equal(incidents.length, 1);
+  assert.equal(incidents[0].metadata.highest_actor_download_request_count, 32);
+});
