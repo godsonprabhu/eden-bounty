@@ -223,8 +223,7 @@ jobs:
         working-directory: backend
         env:
           APP_ENV: test
-          DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/eden_bounty_ci_app
-          TEST_DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/eden_bounty_test
+          DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/eden_bounty_test
         run: alembic upgrade head
 
       - name: Run backend test suite
