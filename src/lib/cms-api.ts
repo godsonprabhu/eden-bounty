@@ -411,10 +411,6 @@ export async function deleteAdminInvestorContent(
     credentials: "include",
   });
   await handleCmsResponse(res);
-  if (current.storage_key) {
-    const oldBucket = current.is_private ? PRIVATE_INVESTOR_BUCKET : PUBLIC_INVESTOR_BUCKET;
-    await deletePrivateInvestorFile(current.storage_key, token, oldBucket).catch(() => undefined);
-  }
 }
 
 // ----------------------------------------------------------------------
@@ -862,7 +858,6 @@ export async function deleteAdminInvestorKitDocument(
     credentials: "include",
   });
   await handleCmsResponse(res);
-  if (current.storage_key) await deletePrivateInvestorFile(current.storage_key, token).catch(() => undefined);
 }
 
 export async function togglePublishInvestorKitDocument(
@@ -937,7 +932,6 @@ export async function deleteAdminInvestorDividend(
     credentials: "include",
   });
   await handleCmsResponse(res);
-  if (current.storage_key) await deletePrivateInvestorFile(current.storage_key, token).catch(() => undefined);
 }
 
 export async function togglePublishInvestorDividend(
