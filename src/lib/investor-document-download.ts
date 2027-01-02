@@ -27,6 +27,7 @@ export async function createInvestorDocumentDownloadResponse(
     .eq("is_published", true);
 
   if (investorScoped) query = query.eq("investor_id", actor.id);
+  if (table === "investor_content") query = query.eq("status", "PUBLISHED");
 
   const { data: document, error } = await query.maybeSingle();
   if (error) {
