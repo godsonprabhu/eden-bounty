@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireAdminUser } from "@/lib/admin-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getSupabaseProviderLogSummary } from "@/lib/security/supabase-provider-logs";
+import { getVercelDeploymentSummary } from "@/lib/security/vercel-deployment-telemetry";
 import { detectSecurityIncidents } from "@/lib/security/detect-incidents";
 
 export const runtime = "nodejs";
@@ -57,7 +58,7 @@ export async function GET(request: Request) {
 
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const admin = createSupabaseAdminClient();
-  const [auditResult, securityResult] = await Promise.all([
+  const [auditResult, securityResult, providerLogs, vercelDeployments] = await Promise.all([
     admin
       .from("audit_logs")
       .select("id,timestamp,actor_email,action,entity_table,new_state")
@@ -70,6 +71,8 @@ export async function GET(request: Request) {
       .gte("occurred_at", since)
       .order("occurred_at", { ascending: false })
       .limit(100),
+    getSupabaseProviderLogSummary(),
+    getVercelDeploymentSummary(),
   ]);
 
   if (securityResult.error) {
@@ -115,17 +118,15 @@ export async function GET(request: Request) {
     };
   });
 
-  const providerLogs = await getSupabaseProviderLogSummary();
   const detectedIncidents = detectSecurityIncidents({
     provider: providerLogs,
+    vercel: vercelDeployments,
     securityEvents: (securityResult.data ?? []).map((row) => ({
       event_type: row.event_type,
       metadata: row.metadata,
     })),
   });
 
-  // Incident writes are idempotent by fingerprint and remain service-role-only.
-  // A failure is surfaced as degraded detection rather than silently treated as zero incidents.
   let incidentDetectionStatus: "available" | "write_failed" = "available";
   if (detectedIncidents.length) {
     const fingerprints = detectedIncidents.map((incident) => incident.fingerprint);
@@ -162,8 +163,6 @@ export async function GET(request: Request) {
     .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
     .slice(0, 100);
 
-  // audit_logs records application-level mutations, not every SQL statement.
-  // Keep this explicitly labelled so the dashboard does not imply pgAudit coverage.
   const auditRows = auditResult.data ?? [];
   const databaseActivity = {
     applicationMutationsObserved: auditRows.length,
@@ -185,7 +184,8 @@ export async function GET(request: Request) {
     databaseAuditAccess: "available",
     databaseActivity,
     providerLogs,
-    incidentDetection: { status: incidentDetectionStatus, rulesEvaluated: 5, incidentsDetected: detectedIncidents.length },
+    vercelDeployments,
+    incidentDetection: { status: incidentDetectionStatus, rulesEvaluated: 6, incidentsDetected: detectedIncidents.length },
     windowHours: 24,
     metrics: {
       successfulSignIns: securityEvents.filter((event) => event.action === "SIGN_IN_SUCCEEDED").length,
@@ -219,6 +219,7 @@ export async function GET(request: Request) {
       providerDatabaseLogs: providerLogs.status === "available",
       providerStorageLogs: providerLogs.status === "available",
       providerApiGatewayLogs: providerLogs.status === "available",
+      vercelDeploymentHealth: vercelDeployments.status === "available",
       applicationAuthEvents: true,
       sessionCreationAndLogoutEvents: true,
       sessionExpiryAndRevocationEvents: false,
@@ -227,7 +228,7 @@ export async function GET(request: Request) {
       investorFinancialDataAccess: true,
       investorPublishedContentAccess: true,
       investorFileDownloadConfirmation: false,
-      infrastructureLogs: false,
+      infrastructureLogs: vercelDeployments.status === "available",
       dataExfiltrationDetection: false,
       thresholdBasedIncidentDetection: incidentDetectionStatus === "available",
     },
