@@ -159,6 +159,7 @@ export async function GET(request: Request) {
     securityEvents: (securityResult.data ?? []).map((row) => ({
       event_type: row.event_type,
       actor_id: row.actor_id,
+      role: row.role,
       metadata: row.metadata,
     })),
   });
@@ -222,7 +223,7 @@ export async function GET(request: Request) {
     providerLogs,
     vercelDeployments,
     scheduledMonitor,
-    incidentDetection: { status: incidentDetectionStatus, rulesEvaluated: 7, incidentsDetected: detectedIncidents.length },
+    incidentDetection: { status: incidentDetectionStatus, rulesEvaluated: 8, incidentsDetected: detectedIncidents.length },
     windowHours: 24,
     metrics: {
       successfulSignIns: securityEvents.filter((event) => event.action === "SIGN_IN_SUCCEEDED").length,
@@ -235,6 +236,12 @@ export async function GET(request: Request) {
       sessionExpirationsRecorded: securityEvents.filter((event) => event.action === "SESSION_EXPIRED").length,
       sessionRefreshFailures: securityEvents.filter((event) => event.action === "SESSION_REFRESH_FAILED").length,
       privateStorageSignedUrlsIssued: securityEvents.filter((event) => event.action === "STORAGE_OBJECT_SIGNED_URL_ISSUED").length,
+      investorDocumentSignedUrlsIssued: (securityResult.data ?? []).filter((row) =>
+        row.event_type === "STORAGE_OBJECT_SIGNED_URL_ISSUED" && row.role === "INVESTOR"
+        && ["investor_document", "investor_kit_document"].includes(
+          row.metadata && typeof row.metadata === "object" ? String((row.metadata as Record<string, unknown>).resource ?? "") : "",
+        ),
+      ).length,
       privateStorageUploads: securityEvents.filter((event) => event.action === "STORAGE_OBJECT_UPLOADED").length,
       privateStorageDeletions: securityEvents.filter((event) => event.action === "STORAGE_OBJECT_DELETED").length,
       investorDocumentListAccesses: securityEvents.filter((event) => event.action === "INVESTOR_DOCUMENT_LIST_ACCESSED").length,
@@ -266,6 +273,7 @@ export async function GET(request: Request) {
       investorFinancialDataAccess: true,
       investorPublishedContentAccess: true,
       investorFileDownloadConfirmation: false,
+      investorPrivateDocumentLinkIssuance: true,
       thresholdBasedIncidentDetection: incidentDetectionStatus === "available",
     },
   }, { headers: noStore });
