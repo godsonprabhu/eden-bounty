@@ -76,13 +76,14 @@ jobs:
             supabase/migrations/20270101240000_security_monitor_investor_document_events.sql \
             supabase/migrations/20270101250000_security_monitor_investor_sensitive_data_events.sql \
             supabase/migrations/20270101260000_security_monitor_alert_delivery.sql \
-            supabase/migrations/20270101270000_security_monitor_cron_lease.sql
+            supabase/migrations/20270101270000_security_monitor_cron_lease.sql \
+            supabase/migrations/20270101280000_security_monitor_signed_url_semantics.sql
           do
             echo "Applying $migration"
             psql -h localhost -U postgres -d monitoring_ci -v ON_ERROR_STOP=1 -f "$migration"
           done
 
-      - name: Verify recurrence counter and least-privilege access
+      - name: Verify recurrence counter, signed URL semantics and least-privilege access
         env:
           PGPASSWORD: postgres
         run: |
@@ -94,7 +95,8 @@ jobs:
             ('SESSION_LOGOUT', 'ci-session-fingerprint', '{}'::jsonb),
             ('SESSION_EXPIRED', 'ci-session-fingerprint', '{}'::jsonb),
             ('ACCOUNT_ACCESS_BLOCKED', NULL, '{"scope":"account_archive_auth_ban","auth_ban_confirmed":true}'::jsonb),
-            ('STORAGE_OBJECT_DOWNLOADED', NULL, '{"bucket":"eden-bounty-private","object_path":"ci/test.pdf"}'::jsonb),
+            ('STORAGE_OBJECT_DOWNLOADED', NULL, '{"bucket":"eden-bounty-private","object_path":"ci/legacy.pdf"}'::jsonb),
+            ('STORAGE_OBJECT_SIGNED_URL_ISSUED', NULL, '{"bucket":"eden-bounty-private","object_path":"ci/test.pdf","delivery_confirmation":"not_available_signed_url_issuance_only"}'::jsonb),
             ('STORAGE_OBJECT_UPLOADED', NULL, '{"bucket":"eden-bounty-private","object_path":"ci/test.pdf"}'::jsonb),
             ('STORAGE_OBJECT_DELETED', NULL, '{"bucket":"eden-bounty-private","object_path":"ci/test.pdf"}'::jsonb),
             ('INVESTOR_DOCUMENT_LIST_ACCESSED', NULL, '{"resource":"investor_kit_documents","outcome":"success"}'::jsonb),
@@ -103,14 +105,23 @@ jobs:
             ('INVESTOR_FINANCIAL_DATA_FAILED', NULL, '{"resource":"investor_dividends","outcome":"failed"}'::jsonb),
             ('INVESTOR_CONTENT_ACCESSED', NULL, '{"resource":"investor_content","outcome":"success"}'::jsonb),
             ('INVESTOR_CONTENT_ACCESS_FAILED', NULL, '{"resource":"investor_content","outcome":"failed"}'::jsonb);
+
           DO $body$
-          DECLARE session_events integer;
+          DECLARE session_events integer; signed_url_events integer;
           BEGIN
             SELECT count(*) INTO session_events
               FROM public.security_monitor_events
               WHERE session_fingerprint = 'ci-session-fingerprint';
             IF session_events <> 3 THEN
               RAISE EXCEPTION 'Expected three session lifecycle events, got %', session_events;
+            END IF;
+
+            SELECT count(*) INTO signed_url_events
+              FROM public.security_monitor_events
+              WHERE event_type = 'STORAGE_OBJECT_SIGNED_URL_ISSUED'
+                AND metadata->>'delivery_confirmation' = 'not_available_signed_url_issuance_only';
+            IF signed_url_events <> 1 THEN
+              RAISE EXCEPTION 'Signed URL issuance must be recorded separately from completed downloads';
             END IF;
           END $body$;
 
