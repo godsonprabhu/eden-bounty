@@ -120,7 +120,10 @@ export function detectSecurityIncidents(input: {
       ? event.metadata as Record<string, unknown>
       : {};
     const signedUrlIssued = event.event_type === "STORAGE_OBJECT_SIGNED_URL_ISSUED"
-      && (metadata.resource === "investor_document" || metadata.resource === "investor_kit_document");
+      && (metadata.resource === "investor_document"
+        || metadata.resource === "investor_kit_document"
+        || metadata.resource === "investor_dividend_document"
+        || metadata.resource === "investor_content_document");
     const legacyStreamRequested = event.event_type === "INVESTOR_DOCUMENT_DOWNLOAD_REQUESTED"
       || event.event_type === "INVESTOR_KIT_DOCUMENT_DOWNLOAD_REQUESTED";
     if (!signedUrlIssued && !legacyStreamRequested) continue;
