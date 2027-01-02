@@ -128,18 +128,34 @@ export async function GET(request: Request) {
   // A failure is surfaced as degraded detection rather than silently treated as zero incidents.
   let incidentDetectionStatus: "available" | "write_failed" = "available";
   if (detectedIncidents.length) {
-    const incidentWrites = await Promise.all(detectedIncidents.map((incident) =>
-      admin.from("security_monitor_incidents").upsert({
-        fingerprint: incident.fingerprint,
-        title: incident.title,
-        description: incident.description,
-        severity: incident.severity,
-        source: incident.source,
-        metadata: incident.metadata,
-        last_seen_at: new Date().toISOString(),
-      }, { onConflict: "fingerprint", ignoreDuplicates: false }),
-    ));
-    if (incidentWrites.some((result) => result.error)) incidentDetectionStatus = "write_failed";
+    const fingerprints = detectedIncidents.map((incident) => incident.fingerprint);
+    const { data: existingIncidents, error: existingError } = await admin
+      .from("security_monitor_incidents")
+      .select("fingerprint,last_seen_at")
+      .in("fingerprint", fingerprints);
+    if (existingError) {
+      incidentDetectionStatus = "write_failed";
+    } else {
+      const existingByFingerprint = new Map((existingIncidents ?? []).map((row) => [row.fingerprint, row.last_seen_at]));
+      const recurrenceWindowMs = 15 * 60 * 1000;
+      const now = Date.now();
+      const dueIncidents = detectedIncidents.filter((incident) => {
+        const lastSeen = existingByFingerprint.get(incident.fingerprint);
+        return !lastSeen || now - new Date(lastSeen).getTime() >= recurrenceWindowMs;
+      });
+      const incidentWrites = await Promise.all(dueIncidents.map((incident) =>
+        admin.from("security_monitor_incidents").upsert({
+          fingerprint: incident.fingerprint,
+          title: incident.title,
+          description: incident.description,
+          severity: incident.severity,
+          source: incident.source,
+          metadata: incident.metadata,
+          last_seen_at: new Date(now).toISOString(),
+        }, { onConflict: "fingerprint", ignoreDuplicates: false }),
+      ));
+      if (incidentWrites.some((result) => result.error)) incidentDetectionStatus = "write_failed";
+    }
   }
 
   const events = [...securityEvents, ...auditEvents]
