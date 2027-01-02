@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAdminUser } from "@/lib/admin-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { verifyCsrfToken } from "@/lib/csrf";
 
 const PRIVATE_BUCKET = "eden-bounty-private";
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
@@ -49,6 +50,8 @@ function getExtension(name: string): string {
 export async function GET(_request: Request, context: { params: Promise<{ slug: string[] }> }) {
   const auth = await requireAdminUser();
   if (auth.error) return auth.error;
+  const csrf = verifyCsrfToken(_request);
+  if (csrf) return csrf;
 
   const { slug } = await context.params;
   const objectPath = slug.join("/");
@@ -72,6 +75,8 @@ export async function GET(_request: Request, context: { params: Promise<{ slug: 
 export async function POST(request: Request, context: { params: Promise<{ slug: string[] }> }) {
   const auth = await requireAdminUser();
   if (auth.error) return auth.error;
+  const csrf = verifyCsrfToken(request);
+  if (csrf) return csrf;
 
   const { slug } = await context.params;
   const prefix = slug.join("/");
