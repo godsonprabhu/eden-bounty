@@ -106,13 +106,13 @@ export async function GET(request: Request) {
         if (recurrenceError) throw new Error("Incident recurrence update failed.");
 
         if ((incident.severity === "HIGH" || incident.severity === "CRITICAL") && existing.alert_delivery_status !== "SENT") {
-        const sent = await sendMonitorAlert(incident);
-        const { error: updateError } = await admin.from("security_monitor_incidents").update({
-          alert_delivery_status: sent ? "SENT" : "FAILED",
-          alert_sent_at: sent ? new Date().toISOString() : null,
-        }).eq("id", existing.id);
-        if (updateError || !sent) alertFailures++;
-        else alertsSent++;
+          const sent = await sendMonitorAlert(incident);
+          const { error: updateError } = await admin.from("security_monitor_incidents").update({
+            alert_delivery_status: sent ? "SENT" : "FAILED",
+            alert_sent_at: sent ? new Date().toISOString() : null,
+          }).eq("id", existing.id);
+          if (updateError || !sent) alertFailures++;
+          else alertsSent++;
         }
       }
     }
