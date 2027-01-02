@@ -50,8 +50,6 @@ function getExtension(name: string): string {
 export async function GET(_request: Request, context: { params: Promise<{ slug: string[] }> }) {
   const auth = await requireAdminUser();
   if (auth.error) return auth.error;
-  const csrf = verifyCsrfToken(_request);
-  if (csrf) return csrf;
 
   const { slug } = await context.params;
   const objectPath = slug.join("/");
@@ -120,6 +118,8 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
 export async function DELETE(_request: Request, context: { params: Promise<{ slug: string[] }> }) {
   const auth = await requireAdminUser();
   if (auth.error) return auth.error;
+  const csrf = verifyCsrfToken(_request);
+  if (csrf) return csrf;
 
   const { slug } = await context.params;
   const objectPath = slug.join("/");
