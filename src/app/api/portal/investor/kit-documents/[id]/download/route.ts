@@ -13,6 +13,5 @@ export async function GET(
     "investor_kit_documents",
     "investor_kit_document",
     id,
-    true,
   );
 }
