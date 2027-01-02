@@ -13,6 +13,5 @@ export async function GET(
     "investor_content",
     "investor_content_document",
     id,
-    false,
   );
 }
