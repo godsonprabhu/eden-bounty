@@ -90,6 +90,17 @@ export async function POST(
     return NextResponse.json({ detail: "Unable to move the attachment to the requested visibility bucket." }, { status: 500 });
   }
 
+  const { error: sourceCleanupError } = await admin.storage
+    .from(sourceBucket)
+    .remove([current.storage_key]);
+  if (sourceCleanupError) {
+    await admin.storage.from(targetBucket).remove([current.storage_key]);
+    return NextResponse.json(
+      { detail: "The old attachment could not be removed, so visibility was not changed." },
+      { status: 503 },
+    );
+  }
+
   const { data: updated, error: updateError } = await admin
     .from("investor_content")
     .update({ is_private: targetPrivate, updated_at: new Date().toISOString() })
@@ -98,32 +109,50 @@ export async function POST(
     .single();
 
   if (updateError) {
+    const { error: restoreError } = await admin.storage.from(sourceBucket).upload(
+      current.storage_key,
+      fileBytes,
+      { contentType: sourceFile.type || "application/pdf", upsert: true },
+    );
     await admin.storage.from(targetBucket).remove([current.storage_key]);
-    return NextResponse.json({ detail: "Visibility update failed; the original attachment was retained." }, { status: 500 });
+    if (restoreError) {
+      console.error("Investor content source restore failed after visibility update error", {
+        contentId: id,
+        sourceBucket,
+        code: restoreError.name ?? null,
+      });
+    }
+    return NextResponse.json(
+      { detail: "Visibility update failed. The original attachment was restored where possible." },
+      { status: 500 },
+    );
   }
 
-  const { error: cleanupError } = await admin.storage.from(sourceBucket).remove([current.storage_key]);
-  if (cleanupError) {
-    console.error("Old investor content object cleanup failed after visibility change", {
-      contentId: id,
-      sourceBucket,
-      code: cleanupError.name ?? null,
-    });
-  }
-
-  const { error: auditError } = await admin.from("security_monitor_events").insert({
-    event_type: "STORAGE_OBJECT_UPLOADED",
-    actor_id: auth.user.id,
-    actor_email: auth.user.email ?? null,
-    role: "ADMIN",
-    metadata: {
-      bucket: targetBucket,
-      object_path: current.storage_key,
-      operation: "investor_content_visibility_move",
-      is_private: targetPrivate,
-      old_object_cleanup: cleanupError ? "pending" : "complete",
+  const { error: auditError } = await admin.from("security_monitor_events").insert([
+    {
+      event_type: "STORAGE_OBJECT_UPLOADED",
+      actor_id: auth.user.id,
+      actor_email: auth.user.email ?? null,
+      role: "ADMIN",
+      metadata: {
+        bucket: targetBucket,
+        object_path: current.storage_key,
+        operation: "investor_content_visibility_move",
+        is_private: targetPrivate,
+      },
     },
-  });
+    {
+      event_type: "STORAGE_OBJECT_DELETED",
+      actor_id: auth.user.id,
+      actor_email: auth.user.email ?? null,
+      role: "ADMIN",
+      metadata: {
+        bucket: sourceBucket,
+        object_path: current.storage_key,
+        operation: "investor_content_visibility_move",
+      },
+    },
+  ]);
   if (auditError) {
     console.error("Investor content visibility audit insert failed", {
       contentId: id,
@@ -138,6 +167,5 @@ export async function POST(
       storage_status: "READY",
       has_document: true,
     },
-    old_object_cleanup_pending: Boolean(cleanupError),
   });
 }
