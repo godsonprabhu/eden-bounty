@@ -106,7 +106,7 @@ test("escalates high-volume authentication failure bursts", () => {
   assert.equal(incidents[0].severity, "HIGH");
 });
 
-test("detects unusually high private investor document-link issuance", () => {
+test("detects unusually high private investor document download requests", () => {
   const securityEvents = Array.from({ length: 30 }, () => ({
     event_type: "STORAGE_OBJECT_SIGNED_URL_ISSUED",
     actor_id: "investor-a",
@@ -115,9 +115,9 @@ test("detects unusually high private investor document-link issuance", () => {
   }));
   const incidents = detectSecurityIncidents({ provider: emptyProvider, vercel: healthyVercel, securityEvents });
   assert.equal(incidents.length, 1);
-  assert.equal(incidents[0].fingerprint, "application:investor-document-url-volume:v1");
+  assert.equal(incidents[0].fingerprint, "application:investor-document-download-request-volume:v1");
   assert.equal(incidents[0].severity, "MEDIUM");
-  assert.equal(incidents[0].metadata.highest_actor_signed_url_count, 30);
+  assert.equal(incidents[0].metadata.highest_actor_download_request_count, 30);
 });
 
 test("does not count admin links or unrelated signed URLs as investor downloads", () => {
@@ -129,4 +129,17 @@ test("does not count admin links or unrelated signed URLs as investor downloads"
   }));
   const incidents = detectSecurityIncidents({ provider: emptyProvider, vercel: healthyVercel, securityEvents });
   assert.equal(incidents.length, 0);
+});
+
+test("detects legacy authenticated investor file-stream requests", () => {
+  const securityEvents = Array.from({ length: 30 }, () => ({
+    event_type: "INVESTOR_KIT_DOCUMENT_DOWNLOAD_REQUESTED",
+    actor_id: "investor@example.test",
+    role: "INVESTOR",
+    metadata: { delivery_confirmation: "not_available_server_request_only" },
+  }));
+  const incidents = detectSecurityIncidents({ provider: emptyProvider, vercel: healthyVercel, securityEvents });
+  assert.equal(incidents.length, 1);
+  assert.equal(incidents[0].fingerprint, "application:investor-document-download-request-volume:v1");
+  assert.equal(incidents[0].metadata.highest_actor_download_request_count, 30);
 });
