@@ -13,7 +13,7 @@ type IncidentInput = {
 export function detectSecurityIncidents(input: {
   provider: ProviderLogSummary;
   vercel?: VercelDeploymentSummary;
-  securityEvents: Array<{ event_type: string; actor_id?: string | null; metadata?: unknown }>;
+  securityEvents: Array<{ event_type: string; actor_id?: string | null; role?: string | null; metadata?: unknown }>;
 }): IncidentInput[] {
   const detected: IncidentInput[] = [];
   const { provider, vercel, securityEvents } = input;
@@ -106,6 +106,37 @@ export function detectSecurityIncidents(input: {
         actors_over_threshold: [...readsByActor.values()].filter((value) => value >= 60).length,
         sample_size: securityEvents.length,
         sample_scope: "caller-bounded rolling 24-hour security-event query",
+      },
+    });
+  }
+
+
+  // Count private investor document URL issuances per investor. This is a
+  // request-volume signal only: a signed URL may not be fetched or saved.
+  const signedUrlsByInvestor = new Map<string, number>();
+  for (const event of securityEvents) {
+    if (event.event_type !== "STORAGE_OBJECT_SIGNED_URL_ISSUED" || event.role !== "INVESTOR" || !event.actor_id) continue;
+    const metadata = event.metadata && typeof event.metadata === "object"
+      ? event.metadata as Record<string, unknown>
+      : {};
+    if (metadata.resource !== "investor_document" && metadata.resource !== "investor_kit_document") continue;
+    signedUrlsByInvestor.set(event.actor_id, (signedUrlsByInvestor.get(event.actor_id) ?? 0) + 1);
+  }
+  const highestInvestorSignedUrlCount = Math.max(0, ...signedUrlsByInvestor.values());
+  if (highestInvestorSignedUrlCount >= 30) {
+    detected.push({
+      fingerprint: "application:investor-document-url-volume:v1",
+      title: "Unusually high investor document-link issuance",
+      description: "One investor account generated an unusually high number of private document download links in the bounded monitoring sample. Review account activity and business context; link issuance does not prove file delivery or data exfiltration.",
+      severity: highestInvestorSignedUrlCount >= 75 ? "HIGH" : "MEDIUM",
+      source: "APPLICATION_SECURITY_EVENTS",
+      metadata: {
+        highest_actor_signed_url_count: highestInvestorSignedUrlCount,
+        threshold: 30,
+        actors_over_threshold: [...signedUrlsByInvestor.values()].filter((value) => value >= 30).length,
+        sample_size: securityEvents.length,
+        sample_scope: "caller-bounded rolling 24-hour security-event query",
+        signal: "signed_url_issuance_only",
       },
     });
   }
