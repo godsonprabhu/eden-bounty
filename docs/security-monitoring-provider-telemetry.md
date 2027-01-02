@@ -53,7 +53,7 @@ Vercel Hobby Cron does not support a 15-minute schedule. To avoid a paid-plan de
 Required GitHub configuration before activation:
 
 - Repository secret `CRON_SECRET`: the same high-entropy value configured in the deployed server environment.
-- Repository variable `SECURITY_MONITOR_URL`: `https://edenbounty.org` or `https://www.edenbounty.org`.
+- Repository variable `SECURITY_MONITOR_URL`: exactly `https://www.edenbounty.org`. The scheduler rejects alternate hosts so the bearer secret cannot be forwarded through an HTTP redirect.
 
 The workflow sends only an authenticated request to the monitor endpoint. It does not receive or store provider tokens. It becomes active on the default branch only after the reviewed workflow is merged there. No paid Vercel upgrade is required.
 
