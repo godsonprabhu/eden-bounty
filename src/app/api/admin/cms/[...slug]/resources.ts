@@ -389,6 +389,7 @@ const investorKitDocumentsUpdate = updateSchema({
   document_url: nullableString,
   document_filename: z.string().max(255).optional().nullable(),
   document_size: z.string().max(50).optional().nullable(),
+  storage_key: z.string().max(120).optional().nullable(),
   is_published: z.boolean().optional(),
   display_order: z.coerce.number().int().min(0).optional().nullable(),
 });
@@ -403,11 +404,11 @@ export const investorKitDocumentsResource: CmsResourceConfig = {
   ],
   insertableFields: [
     "title", "description", "category", "financial_year", "document_url", "document_filename",
-    "document_size", "is_published", "display_order",
+    "document_size", "storage_key", "is_published", "display_order",
   ],
   updatableFields: [
     "title", "description", "category", "financial_year", "document_url", "document_filename",
-    "document_size", "is_published", "display_order",
+    "document_size", "storage_key", "is_published", "display_order",
   ],
   deletable: true,
   requireSuperAdmin: false,
@@ -436,6 +437,7 @@ const investorDividendsInsert = insertSchema({
   document_url: nullableString,
   document_filename: z.string().max(255).optional().nullable(),
   document_size: z.string().max(50).optional().nullable(),
+  storage_key: z.string().max(120).optional().nullable(),
   is_published: z.boolean().optional(),
   display_order: z.coerce.number().int().min(0).optional().nullable(),
 });
@@ -456,6 +458,7 @@ const investorDividendsUpdate = updateSchema({
   document_url: nullableString,
   document_filename: z.string().max(255).optional().nullable(),
   document_size: z.string().max(50).optional().nullable(),
+  storage_key: z.string().max(120).optional().nullable(),
   is_published: z.boolean().optional(),
   display_order: z.coerce.number().int().min(0).optional().nullable(),
 });
@@ -466,18 +469,18 @@ export const investorDividendsResource: CmsResourceConfig = {
   getColumns: [
     "id", "investor_id", "financial_year", "period", "dividend_rate", "gross_amount", "net_amount",
     "currency", "payout_policy", "status", "declaration_date", "record_date", "payment_date",
-    "description", "document_url", "document_filename", "document_size", "is_published",
+    "description", "document_url", "document_filename", "document_size", "storage_key", "is_published",
     "display_order", "created_at", "updated_at",
   ],
   insertableFields: [
     "financial_year", "period", "dividend_rate", "gross_amount", "net_amount", "currency",
     "payout_policy", "status", "declaration_date", "record_date", "payment_date", "description",
-    "document_url", "document_filename", "document_size", "is_published", "display_order",
+    "document_url", "document_filename", "document_size", "storage_key", "is_published", "display_order",
   ],
   updatableFields: [
     "financial_year", "period", "dividend_rate", "gross_amount", "net_amount", "currency",
     "payout_policy", "status", "declaration_date", "record_date", "payment_date", "description",
-    "document_url", "document_filename", "document_size", "is_published", "display_order",
+    "document_url", "document_filename", "document_size", "storage_key", "is_published", "display_order",
   ],
   deletable: true,
   requireSuperAdmin: true,
