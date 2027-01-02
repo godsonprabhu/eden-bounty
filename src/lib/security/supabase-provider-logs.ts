@@ -19,6 +19,17 @@ const empty = (status: ProviderLogSummary["status"], limitation?: string): Provi
   generatedAt: new Date().toISOString(), ...(limitation ? { limitation } : {}),
 });
 
+/** Build a bounded aggregate query; never select raw messages or identity fields. */
+export function buildProviderLogSql(startSql: string, endSql: string): string {
+  return `SELECT source, count() AS total,
+    countIf(source = 'auth_logs' AND toInt32OrZero(log_attributes['status']) IN (400,401,403,429)) AS auth_failures,
+    countIf(source = 'postgres_logs' AND upper(coalesce(nullIf(log_attributes['parsed.error_severity'], ''), severity_text)) IN ('ERROR','FATAL','PANIC')) AS database_errors,
+    countIf(source = 'edge_logs' AND toInt32OrZero(log_attributes['response.status_code']) >= 500) AS gateway_5xx,
+    countIf(source = 'edge_logs' AND startsWith(log_attributes['request.path'], '/storage/v1/object')) AS storage_events
+    FROM logs WHERE timestamp >= toDateTime64('${startSql}', 3) AND timestamp <= toDateTime64('${endSql}', 3)
+    GROUP BY source ORDER BY source LIMIT 50`;
+}
+
 /** Aggregate-only provider telemetry; never returns raw log rows or PII. */
 export async function getSupabaseProviderLogSummary(): Promise<ProviderLogSummary> {
   const token = process.env.SUPABASE_ACCESS_TOKEN;
@@ -29,13 +40,7 @@ export async function getSupabaseProviderLogSummary(): Promise<ProviderLogSummar
   const start = new Date(end.getTime() - 24 * 60 * 60 * 1000);
   const startSql = start.toISOString().slice(0, 19).replace("T", " ");
   const endSql = end.toISOString().slice(0, 19).replace("T", " ");
-  const sql = `SELECT source, count() AS total,
-    countIf(source = 'auth_logs' AND toInt32OrZero(log_attributes['status']) IN (400,401,403,429)) AS auth_failures,
-    countIf(source = 'postgres_logs' AND upper(coalesce(nullIf(log_attributes['parsed.error_severity'], ''), severity_text)) IN ('ERROR','FATAL','PANIC')) AS database_errors,
-    countIf(source = 'edge_logs' AND toInt32OrZero(log_attributes['response.status_code']) >= 500) AS gateway_5xx,
-    countIf(source = 'edge_logs' AND startsWith(log_attributes['request.path'], '/storage/v1/object')) AS storage_events
-    FROM logs WHERE timestamp >= toDateTime64('${startSql}', 3) AND timestamp <= toDateTime64('${endSql}', 3)
-    GROUP BY source ORDER BY source LIMIT 50`;
+  const sql = buildProviderLogSql(startSql, endSql);
   const url = new URL(`${LOG_API}/${encodeURIComponent(projectRef)}/analytics/endpoints/logs`);
   url.searchParams.set("sql", sql);
   url.searchParams.set("iso_timestamp_start", start.toISOString());
