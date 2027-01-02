@@ -78,6 +78,27 @@ test("detects repeated investor data failures", () => {
   assert.equal(incidents[0].severity, "MEDIUM");
 });
 
+test("detects unusually high investor data-read volume by one account", () => {
+  const securityEvents = Array.from({ length: 60 }, () => ({
+    event_type: "INVESTOR_DOCUMENT_LIST_ACCESSED",
+    actor_id: "investor-a",
+  }));
+  const incidents = detectSecurityIncidents({ provider: emptyProvider, vercel: healthyVercel, securityEvents });
+  assert.equal(incidents.length, 1);
+  assert.equal(incidents[0].fingerprint, "application:investor-sensitive-read-volume:v1");
+  assert.equal(incidents[0].severity, "MEDIUM");
+  assert.equal(incidents[0].metadata.highest_actor_read_count, 60);
+});
+
+test("does not combine normal read volume across different investor accounts", () => {
+  const securityEvents = Array.from({ length: 60 }, (_, index) => ({
+    event_type: "INVESTOR_FINANCIAL_DATA_ACCESSED",
+    actor_id: `investor-${index}`,
+  }));
+  const incidents = detectSecurityIncidents({ provider: emptyProvider, vercel: healthyVercel, securityEvents });
+  assert.equal(incidents.length, 0);
+});
+
 test("escalates high-volume authentication failure bursts", () => {
   const securityEvents = Array.from({ length: 40 }, () => ({ event_type: "SIGN_IN_FAILED" }));
   const incidents = detectSecurityIncidents({ provider: emptyProvider, vercel: healthyVercel, securityEvents });
