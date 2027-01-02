@@ -33,8 +33,9 @@ export async function GET(request: Request) {
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
     const [securityResult, provider, vercel] = await Promise.all([
       admin.from("security_monitor_events")
-        .select("event_type,actor_id,metadata")
+        .select("event_type,actor_id,role,metadata")
         .gte("occurred_at", since)
+        .order("occurred_at", { ascending: false })
         .limit(5000),
       getSupabaseProviderLogSummary(),
       getVercelDeploymentSummary(),
@@ -92,7 +93,7 @@ export async function GET(request: Request) {
       status: finalStatus === "DEGRADED" ? "degraded" : "ok",
       providerTelemetry: provider.status,
       vercelDeploymentTelemetry: vercel.status,
-      rulesEvaluated: 7,
+      rulesEvaluated: 8,
       incidentsDetected: detected.length,
       incidentsRecorded,
       alertsSent,
