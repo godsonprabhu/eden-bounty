@@ -55,7 +55,7 @@ export async function GET(request: Request) {
 
   const auditRows = auditResult.data ?? [];
   const securityRows = securityResult.data ?? [];
-  const investorDocumentLinkIssuances = securityRows.filter((row) =>
+  const investorDocumentDownloadRequests = securityRows.filter((row) =>
     row.event_type === "STORAGE_OBJECT_SIGNED_URL_ISSUED"
     && row.role === "INVESTOR"
     && ["investor_document", "investor_kit_document"].includes(
@@ -63,6 +63,8 @@ export async function GET(request: Request) {
         ? String((row.metadata as Record<string, unknown>).resource ?? "")
         : "",
     ),
+  ).length + auditRows.filter((row) =>
+    row.action === "INVESTOR_DOCUMENT_DOWNLOAD_REQUESTED" || row.action === "INVESTOR_KIT_DOCUMENT_DOWNLOAD_REQUESTED",
   ).length;
   const databaseActivity = {
     applicationMutationsObserved: auditRows.length,
@@ -98,8 +100,8 @@ export async function GET(request: Request) {
     ["INVESTOR DOCUMENT ACCESS TELEMETRY (bounded application event sample)"],
     ["Investor document listing accesses", String(securityRows.filter((row) => row.event_type === "INVESTOR_DOCUMENT_LIST_ACCESSED").length)],
     ["Investor document listing failures", String(securityRows.filter((row) => row.event_type === "INVESTOR_DOCUMENT_LIST_FAILED").length)],
-    ["Investor private signed URLs issued", String(investorDocumentLinkIssuances)],
-    ["Download confirmation", "Not available; signed URL issuance does not prove the file was fetched or saved."],
+    ["Investor document download requests", String(investorDocumentDownloadRequests)],
+    ["Download confirmation", "Not available; an authenticated request does not prove the file was received or saved."],
     ["Sample limitation", "Security event export is capped at 2,000 newest rows in the selected period; counts may be truncated."],
     [],
     ["VERCEL PRODUCTION DEPLOYMENT TELEMETRY (last 24 hours)"],
